@@ -1,0 +1,54 @@
+import uuid
+from datetime import datetime
+from pydantic import BaseModel, field_validator
+
+
+# --- Channel ---
+
+class ChannelOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    type: str
+    position: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# --- Server ---
+
+class ServerCreate(BaseModel):
+    name: str
+    description: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def name_must_be_valid(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("El nombre no puede estar vacío")
+        if len(v) > 100:
+            raise ValueError("El nombre no puede superar los 100 caracteres")
+        return v
+
+
+class ServerOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str | None
+    owner_id: uuid.UUID
+    avatar_url: str | None
+    created_at: datetime
+    channels: list[ChannelOut] = []
+
+    model_config = {"from_attributes": True}
+
+
+# --- Member ---
+
+class MemberOut(BaseModel):
+    id: uuid.UUID
+    user_id: uuid.UUID
+    joined_at: datetime
+
+    model_config = {"from_attributes": True}
