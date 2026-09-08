@@ -109,3 +109,17 @@ def update_channel(
     db.commit()
     db.refresh(channel)
     return channel
+
+
+@router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_channel(
+    server_id: uuid.UUID,
+    channel_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    server = _get_server_or_404(server_id, db)
+    _require_owner(server, current_user)  # TODO: replace with full permission check
+    channel = _get_channel_or_404(channel_id, server_id, db)
+    db.delete(channel)
+    db.commit()
