@@ -10,6 +10,7 @@ class ChannelOut(BaseModel):
     server_id: uuid.UUID
     name: str
     type: str
+    topic: str | None
     position: int
     created_at: datetime
 
