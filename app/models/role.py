@@ -13,8 +13,8 @@ class Role(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     server_id = Column(UUID(as_uuid=True), ForeignKey("servers.id"), nullable=False)
     name = Column(String(100), nullable=False)
-    color = Column(String(7), nullable=True)  # hex color
     is_default = Column(Boolean, default=False)
+    permissions = Column(Integer, default=0)
     position = Column(Integer, default=0)
     created_at = Column(DateTime, default=utcnow)
 
