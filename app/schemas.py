@@ -60,6 +60,21 @@ class RoleOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# --- Invitation ---
+
+class InvitationOut(BaseModel):
+    id: uuid.UUID
+    server_id: uuid.UUID
+    code: str
+    created_by: uuid.UUID
+    expires_at: datetime | None
+    max_uses: int | None
+    uses: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 # --- Member ---
 
 class MemberOut(BaseModel):
