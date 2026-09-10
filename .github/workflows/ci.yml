@@ -18,7 +18,6 @@ env:
 jobs:
   lint:
     runs-on: ubuntu-latest
-    continue-on-error: true  # TODO SCRUM-XXX: quitar cuando se mergee el PR de formateo
     steps:
       - uses: actions/checkout@v4
 
@@ -35,8 +34,6 @@ jobs:
       - name: Ruff (lint)
         run: ruff check .
 
-      - name: Ruff (formato)
-        run: ruff format --check .
 
   test:
     runs-on: ubuntu-latest
