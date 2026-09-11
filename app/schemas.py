@@ -5,6 +5,7 @@ from pydantic import BaseModel, field_validator
 
 # --- Channel ---
 
+
 class ChannelOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -16,6 +17,7 @@ class ChannelOut(BaseModel):
 
 
 # --- Server ---
+
 
 class ServerCreate(BaseModel):
     name: str
@@ -45,6 +47,7 @@ class ServerOut(BaseModel):
 
 
 # --- Member ---
+
 
 class MemberOut(BaseModel):
     id: uuid.UUID

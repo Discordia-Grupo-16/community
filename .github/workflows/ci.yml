@@ -33,6 +33,9 @@ jobs:
 
       - name: Ruff (lint)
         run: ruff check .
+      
+      - name: Ruff (formato)
+        run: ruff format --check .
 
 
   test:
