@@ -137,7 +137,7 @@ def delete_server(
     db.commit()
 
 
-@router.post("/{server_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{server_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
 def leave_server(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
