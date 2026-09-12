@@ -11,7 +11,7 @@ from app import models
 from app.schemas import InvitationOut, MemberOut
 
 router = APIRouter(prefix="/servers/{server_id}/invitations", tags=["invitations"])
-join_router = APIRouter(prefix="/invitations", tags=["invitations"])
+join_router = APIRouter(prefix="/invites", tags=["invitations"])
 
 
 def _get_server_or_404(server_id: uuid.UUID, db: Session):
@@ -103,7 +103,7 @@ def revoke_invitation(
     db.commit()
 
 
-@join_router.post("/{code}/join", response_model=MemberOut, status_code=status.HTTP_200_OK)
+@join_router.post("/{code}/accept", response_model=MemberOut, status_code=status.HTTP_200_OK)
 def join_server(
     code: str,
     db: Session = Depends(get_db),
