@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.routers import servers, roles
+from app.routers import roles, servers
 
 app = FastAPI(title="Discordia — Community Service")
 
