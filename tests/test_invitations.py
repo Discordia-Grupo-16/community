@@ -1,4 +1,5 @@
 import uuid
+
 from fastapi.testclient import TestClient
 
 
@@ -14,6 +15,7 @@ def _create_server(client: TestClient, headers: dict, name: str = "Test Server")
 
 # --- CA 1: Invitation generated ---
 
+
 def test_create_invitation_no_limits(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.post(f"/servers/{server_id}/invites/", headers=auth_headers)
@@ -27,21 +29,31 @@ def test_create_invitation_no_limits(client: TestClient, auth_headers: dict):
 
 def test_create_invitation_with_expiration(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(f"/servers/{server_id}/invites/", data={"expires_in_hours": 24}, headers=auth_headers)
+    res = client.post(
+        f"/servers/{server_id}/invites/",
+        data={"expires_in_hours": 24},
+        headers=auth_headers,
+    )
     assert res.status_code == 201
     assert res.json()["expires_at"] is not None
 
 
 def test_create_invitation_with_max_uses(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(f"/servers/{server_id}/invites/", data={"max_uses": 10}, headers=auth_headers)
+    res = client.post(
+        f"/servers/{server_id}/invites/", data={"max_uses": 10}, headers=auth_headers
+    )
     assert res.status_code == 201
     assert res.json()["max_uses"] == 10
 
 
 def test_create_invitation_with_all_options(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(f"/servers/{server_id}/invites/", data={"expires_in_hours": 48, "max_uses": 5}, headers=auth_headers)
+    res = client.post(
+        f"/servers/{server_id}/invites/",
+        data={"expires_in_hours": 48, "max_uses": 5},
+        headers=auth_headers,
+    )
     assert res.status_code == 201
     data = res.json()
     assert data["expires_at"] is not None
@@ -50,13 +62,19 @@ def test_create_invitation_with_all_options(client: TestClient, auth_headers: di
 
 def test_create_invitation_invalid_expires(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(f"/servers/{server_id}/invites/", data={"expires_in_hours": 0}, headers=auth_headers)
+    res = client.post(
+        f"/servers/{server_id}/invites/",
+        data={"expires_in_hours": 0},
+        headers=auth_headers,
+    )
     assert res.status_code == 422
 
 
 def test_create_invitation_invalid_max_uses(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(f"/servers/{server_id}/invites/", data={"max_uses": 0}, headers=auth_headers)
+    res = client.post(
+        f"/servers/{server_id}/invites/", data={"max_uses": 0}, headers=auth_headers
+    )
     assert res.status_code == 422
 
 
@@ -83,6 +101,7 @@ def test_create_invitation_server_not_found(client: TestClient, auth_headers: di
 
 
 # --- CA 4: Revoke invitation ---
+
 
 def test_revoke_invitation_success(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
@@ -111,6 +130,7 @@ def test_revoke_invitation_non_owner_forbidden(client: TestClient, auth_headers:
 
 
 # --- List invitations ---
+
 
 def test_list_invitations(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
