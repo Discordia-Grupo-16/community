@@ -3,9 +3,9 @@ import uuid
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
-from app import models
 from app.schemas import ServerOut
 
 router = APIRouter(prefix="/servers", tags=["servers"])
@@ -82,9 +82,7 @@ def list_my_servers(
     current_user: uuid.UUID = Depends(get_current_user),
 ):
     memberships = (
-        db.query(models.ServerMember)
-        .filter(models.ServerMember.user_id == current_user)
-        .all()
+        db.query(models.ServerMember).filter(models.ServerMember.user_id == current_user).all()
     )
     server_ids = [m.server_id for m in memberships]
     return db.query(models.Server).filter(models.Server.id.in_(server_ids)).all()
@@ -100,10 +98,14 @@ def get_server(
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
-    is_member = db.query(models.ServerMember).filter(
-        models.ServerMember.server_id == server_id,
-        models.ServerMember.user_id == current_user,
-    ).first()
+    is_member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
@@ -141,10 +143,14 @@ def leave_server(
             detail="El owner debe transferir la propiedad o eliminar el servidor antes de salir",
         )
 
-    member = db.query(models.ServerMember).filter(
-        models.ServerMember.server_id == server_id,
-        models.ServerMember.user_id == current_user,
-    ).first()
+    member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
     if not member:
         raise HTTPException(status_code=404, detail="No sos miembro de este servidor")
 

@@ -1,4 +1,5 @@
 import io
+
 from fastapi.testclient import TestClient
 
 
@@ -11,6 +12,7 @@ def _form(name: str, description: str | None = None):
 
 # --- AC 1: Successful creation ---
 
+
 def test_create_server_success(client: TestClient, auth_headers: dict):
     res = client.post("/servers/", data=_form("My Server"), headers=auth_headers)
     assert res.status_code == 201
@@ -22,12 +24,15 @@ def test_create_server_success(client: TestClient, auth_headers: dict):
 
 
 def test_create_server_with_description(client: TestClient, auth_headers: dict):
-    res = client.post("/servers/", data=_form("With Desc", "test description"), headers=auth_headers)
+    res = client.post(
+        "/servers/", data=_form("With Desc", "test description"), headers=auth_headers
+    )
     assert res.status_code == 201
     assert res.json()["description"] == "test description"
 
 
 # --- AC 2: Invalid name ---
+
 
 def test_empty_name(client: TestClient, auth_headers: dict):
     res = client.post("/servers/", data=_form(""), headers=auth_headers)
@@ -61,6 +66,7 @@ def test_name_with_surrounding_spaces_is_normalized(client: TestClient, auth_hea
 
 
 # --- AC 3: Invalid icon ---
+
 
 def test_invalid_icon_format(client: TestClient, auth_headers: dict):
     fake_pdf = io.BytesIO(b"%PDF fake content")
@@ -96,6 +102,7 @@ def test_valid_icon_succeeds(client: TestClient, auth_headers: dict):
 
 
 # --- Other ---
+
 
 def test_list_my_servers(client: TestClient, auth_headers: dict):
     client.post("/servers/", data=_form("Server A"), headers=auth_headers)

@@ -1,0 +1,8 @@
+# Config mínima de ruff. Arrancar permisivo y endurecer en CP2.
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "I"]  # errores, pyflakes, orden de imports
+ignore = ["E501"]         # largo de línea: lo maneja el formatter
+exclude = ["migrations/versions"]
