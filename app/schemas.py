@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime
+
 from pydantic import BaseModel, field_validator
 
-
 # --- Channel ---
+
 
 class ChannelOut(BaseModel):
     id: uuid.UUID
@@ -18,6 +19,7 @@ class ChannelOut(BaseModel):
 
 
 # --- Server ---
+
 
 class ServerCreate(BaseModel):
     name: str
@@ -48,6 +50,7 @@ class ServerOut(BaseModel):
 
 # --- Role ---
 
+
 class RoleOut(BaseModel):
     id: uuid.UUID
     server_id: uuid.UUID
@@ -61,6 +64,7 @@ class RoleOut(BaseModel):
 
 
 # --- Invitation ---
+
 
 class InvitationOut(BaseModel):
     id: uuid.UUID
@@ -76,6 +80,7 @@ class InvitationOut(BaseModel):
 
 
 # --- Member ---
+
 
 class MemberOut(BaseModel):
     id: uuid.UUID

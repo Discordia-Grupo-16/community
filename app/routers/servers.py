@@ -3,9 +3,9 @@ import uuid
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
-from app import models
 from app.schemas import ServerOut
 
 router = APIRouter(prefix="/servers", tags=["servers"])
@@ -34,7 +34,9 @@ def _validate_name(name: str) -> str:
     if not name:
         raise HTTPException(status_code=422, detail="El nombre no puede estar vacío")
     if len(name) > 100:
-        raise HTTPException(status_code=422, detail="El nombre no puede superar los 100 caracteres")
+        raise HTTPException(
+            status_code=422, detail="El nombre no puede superar los 100 caracteres"
+        )
     return name
 
 
@@ -63,8 +65,12 @@ def create_server(
     db.flush()
 
     # CA 1: canal de texto y voz por defecto
-    general = models.Channel(server_id=server.id, name="general", type="text", position=0)
-    voz = models.Channel(server_id=server.id, name="voz-general", type="voice", position=1)
+    general = models.Channel(
+        server_id=server.id, name="general", type="text", position=0
+    )
+    voz = models.Channel(
+        server_id=server.id, name="voz-general", type="voice", position=1
+    )
     db.add_all([general, voz])
 
     # creador queda como miembro owner
@@ -100,10 +106,14 @@ def get_server(
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
-    is_member = db.query(models.ServerMember).filter(
-        models.ServerMember.server_id == server_id,
-        models.ServerMember.user_id == current_user,
-    ).first()
+    is_member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
@@ -120,7 +130,9 @@ def delete_server(
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
     if server.owner_id != current_user:
-        raise HTTPException(status_code=403, detail="Solo el owner puede eliminar el servidor")
+        raise HTTPException(
+            status_code=403, detail="Solo el owner puede eliminar el servidor"
+        )
     db.delete(server)
     db.commit()
 
@@ -141,10 +153,14 @@ def leave_server(
             detail="El owner debe transferir la propiedad o eliminar el servidor antes de salir",
         )
 
-    member = db.query(models.ServerMember).filter(
-        models.ServerMember.server_id == server_id,
-        models.ServerMember.user_id == current_user,
-    ).first()
+    member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
     if not member:
         raise HTTPException(status_code=404, detail="No sos miembro de este servidor")
 

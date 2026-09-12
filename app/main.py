@@ -1,7 +1,8 @@
 from fastapi import FastAPI
 
-from app.routers import servers, roles, channels
-from app.routers.invitations import router as invitations_router, join_router as invitations_join_router
+from app.routers import channels, roles, servers
+from app.routers.invitations import join_router as invitations_join_router
+from app.routers.invitations import router as invitations_router
 
 app = FastAPI(title="Discordia — Community Service")
 
