@@ -10,7 +10,7 @@ from app.dependencies import get_current_user
 from app import models
 from app.schemas import InvitationOut
 
-router = APIRouter(prefix="/servers/{server_id}/invitations", tags=["invitations"])
+router = APIRouter(prefix="/servers/{server_id}/invites", tags=["invitations"])
 
 
 def _get_server_or_404(server_id: uuid.UUID, db: Session):
