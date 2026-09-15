@@ -1,5 +1,5 @@
 # community/.github/workflows/ci.yml
-# Replaces the ~130 inline lines. The pipeline itself lives in discordia-ci.
+# Replaces the ~130 inline lines. The pipeline itself lives in discordia-ci
  
 name: CI
  
