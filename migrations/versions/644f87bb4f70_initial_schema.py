@@ -11,7 +11,6 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-
 revision: str = "644f87bb4f70"
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
