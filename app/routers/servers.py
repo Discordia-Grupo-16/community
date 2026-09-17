@@ -34,9 +34,7 @@ def _validate_name(name: str) -> str:
     if not name:
         raise HTTPException(status_code=422, detail="El nombre no puede estar vacío")
     if len(name) > 100:
-        raise HTTPException(
-            status_code=422, detail="El nombre no puede superar los 100 caracteres"
-        )
+        raise HTTPException(status_code=422, detail="El nombre no puede superar los 100 caracteres")
     return name
 
 
@@ -65,12 +63,8 @@ def create_server(
     db.flush()
 
     # CA 1: canal de texto y voz por defecto
-    general = models.Channel(
-        server_id=server.id, name="general", type="text", position=0
-    )
-    voz = models.Channel(
-        server_id=server.id, name="voz-general", type="voice", position=1
-    )
+    general = models.Channel(server_id=server.id, name="general", type="text", position=0)
+    voz = models.Channel(server_id=server.id, name="voz-general", type="voice", position=1)
     db.add_all([general, voz])
 
     # creador queda como miembro owner
@@ -128,9 +122,7 @@ def delete_server(
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
     if server.owner_id != current_user:
-        raise HTTPException(
-            status_code=403, detail="Solo el owner puede eliminar el servidor"
-        )
+        raise HTTPException(status_code=403, detail="Solo el owner puede eliminar el servidor")
     db.delete(server)
     db.commit()
 

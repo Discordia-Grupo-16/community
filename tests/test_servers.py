@@ -60,9 +60,7 @@ def test_name_exactly_100_chars(client: TestClient, auth_headers: dict):
     assert res.status_code == 201
 
 
-def test_name_with_surrounding_spaces_is_normalized(
-    client: TestClient, auth_headers: dict
-):
+def test_name_with_surrounding_spaces_is_normalized(client: TestClient, auth_headers: dict):
     res = client.post("/servers/", data=_form("  Server  "), headers=auth_headers)
     assert res.status_code == 201
     assert res.json()["name"] == "Server"
@@ -123,8 +121,10 @@ def test_list_my_servers(client: TestClient, auth_headers: dict):
 
 # --- CA 1: Abandono exitoso ---
 
+
 def test_leave_server_removes_membership(client: TestClient, auth_headers: dict, db):
     import uuid as uuid_mod
+
     from app import models as m
 
     res = client.post("/servers/", data=_form("Leave Test"), headers=auth_headers)
@@ -138,14 +138,19 @@ def test_leave_server_removes_membership(client: TestClient, auth_headers: dict,
     res = client.delete(f"/servers/{server_id}/members/me", headers=other)
     assert res.status_code == 204
 
-    still_member = db.query(m.ServerMember).filter(
-        m.ServerMember.server_id == uuid_mod.UUID(server_id),
-        m.ServerMember.user_id == other_id,
-    ).first()
+    still_member = (
+        db.query(m.ServerMember)
+        .filter(
+            m.ServerMember.server_id == uuid_mod.UUID(server_id),
+            m.ServerMember.user_id == other_id,
+        )
+        .first()
+    )
     assert still_member is None
 
 
 # --- CA 2: Owner no puede abandonar ---
+
 
 def test_owner_cannot_leave_server(client: TestClient, auth_headers: dict):
     res = client.post("/servers/", data=_form("Owner Server"), headers=auth_headers)
