@@ -24,8 +24,11 @@ source .venv/bin/activate
 ```
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 ```
+
+`requirements.txt` son las dependencias de runtime, las que van a la imagen de Docker.
+`requirements-dev.txt` son las herramientas de lint y cobertura que usa el CI.
 
 Copiá el archivo de variables de entorno y ajustá si es necesario:
 
@@ -83,3 +86,35 @@ Los tests usan `community_test_db` y crean/eliminan las tablas solos — no hace
 ```bash
 pytest tests/ -v
 ```
+
+Para reproducir el gate del CI:
+
+```bash
+pytest tests/ --cov=app --cov-report=term-missing --cov-fail-under=70
+```
+
+Falla si la cobertura baja de 70%.
+
+## Lint
+
+El CI corre ruff en modo bloqueante. Antes de abrir un PR:
+
+```bash
+ruff check .
+ruff format --check .
+```
+
+Para arreglar automáticamente:
+
+```bash
+ruff check --fix .
+ruff format .
+```
+
+La config está en `ruff.toml`.
+
+## CI
+
+Cada push a una rama con PR abierto contra `develop` dispara el pipeline: lint, tests con
+gate de cobertura ≥70%, build de la imagen Docker y escaneo de secretos sobre el historial
+completo. El merge queda bloqueado si alguno falla.

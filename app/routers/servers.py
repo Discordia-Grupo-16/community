@@ -88,9 +88,7 @@ def list_my_servers(
     current_user: uuid.UUID = Depends(get_current_user),
 ):
     memberships = (
-        db.query(models.ServerMember)
-        .filter(models.ServerMember.user_id == current_user)
-        .all()
+        db.query(models.ServerMember).filter(models.ServerMember.user_id == current_user).all()
     )
     server_ids = [m.server_id for m in memberships]
     return db.query(models.Server).filter(models.Server.id.in_(server_ids)).all()

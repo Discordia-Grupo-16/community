@@ -10,3 +10,5 @@ venv/
 dist/
 .coverage
 htmlcov/
+coverage.xml
+.ruff_cache/
