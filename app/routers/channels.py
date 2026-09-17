@@ -23,9 +23,7 @@ def _get_server_or_404(server_id: uuid.UUID, db: Session):
 
 def _require_owner(server, current_user: uuid.UUID):
     if server.owner_id != current_user:
-        raise HTTPException(
-            status_code=403, detail="Only the server owner can manage channels"
-        )
+        raise HTTPException(status_code=403, detail="Only the server owner can manage channels")
 
 
 def _get_channel_or_404(channel_id: uuid.UUID, db: Session):
@@ -51,9 +49,7 @@ def list_channels(
         .first()
     )
     if not is_member:
-        raise HTTPException(
-            status_code=403, detail="You are not a member of this server"
-        )
+        raise HTTPException(status_code=403, detail="You are not a member of this server")
     return (
         db.query(models.Channel)
         .filter(models.Channel.server_id == server_id)
@@ -74,13 +70,9 @@ def create_channel(
     if not name:
         raise HTTPException(status_code=422, detail="Channel name cannot be empty")
     if len(name) > 100:
-        raise HTTPException(
-            status_code=422, detail="Channel name cannot exceed 100 characters"
-        )
+        raise HTTPException(status_code=422, detail="Channel name cannot exceed 100 characters")
     if type not in VALID_TYPES:
-        raise HTTPException(
-            status_code=422, detail="Channel type must be 'text' or 'voice'"
-        )
+        raise HTTPException(status_code=422, detail="Channel type must be 'text' or 'voice'")
 
     server = _get_server_or_404(server_id, db)
     _require_owner(server, current_user)
@@ -99,9 +91,7 @@ def create_channel(
             detail="A channel with that name already exists in this server",
         )
 
-    position = (
-        db.query(models.Channel).filter(models.Channel.server_id == server_id).count()
-    )
+    position = db.query(models.Channel).filter(models.Channel.server_id == server_id).count()
 
     channel = models.Channel(
         server_id=server_id,
@@ -132,9 +122,7 @@ def update_channel(
         if not name:
             raise HTTPException(status_code=422, detail="Channel name cannot be empty")
         if len(name) > 100:
-            raise HTTPException(
-                status_code=422, detail="Channel name cannot exceed 100 characters"
-            )
+            raise HTTPException(status_code=422, detail="Channel name cannot exceed 100 characters")
         duplicate = (
             db.query(models.Channel)
             .filter(

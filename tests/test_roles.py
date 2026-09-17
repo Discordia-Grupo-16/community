@@ -26,29 +26,21 @@ def test_create_role_success(client: TestClient, auth_headers: dict):
 
 def test_create_role_position_is_last(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    client.post(
-        f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers
-    )
-    res = client.post(
-        f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers
-    )
+    client.post(f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers)
+    res = client.post(f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers)
     assert res.status_code == 201
     assert res.json()["position"] == 1
 
 
 def test_create_role_empty_name(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(
-        f"/servers/{server_id}/roles/", data={"name": ""}, headers=auth_headers
-    )
+    res = client.post(f"/servers/{server_id}/roles/", data={"name": ""}, headers=auth_headers)
     assert res.status_code == 422
 
 
 def test_create_role_name_only_spaces(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(
-        f"/servers/{server_id}/roles/", data={"name": "   "}, headers=auth_headers
-    )
+    res = client.post(f"/servers/{server_id}/roles/", data={"name": "   "}, headers=auth_headers)
     assert res.status_code == 422
 
 
@@ -79,12 +71,8 @@ def test_create_role_server_not_found(client: TestClient, auth_headers: dict):
 
 def test_list_roles(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    client.post(
-        f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers
-    )
-    client.post(
-        f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers
-    )
+    client.post(f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers)
+    client.post(f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers)
     res = client.get(f"/servers/{server_id}/roles/", headers=auth_headers)
     assert res.status_code == 200
     names = [r["name"] for r in res.json()]
