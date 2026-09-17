@@ -59,9 +59,7 @@ def test_name_exactly_100_chars(client: TestClient, auth_headers: dict):
     assert res.status_code == 201
 
 
-def test_name_with_surrounding_spaces_is_normalized(
-    client: TestClient, auth_headers: dict
-):
+def test_name_with_surrounding_spaces_is_normalized(client: TestClient, auth_headers: dict):
     res = client.post("/servers/", data=_form("  Server  "), headers=auth_headers)
     assert res.status_code == 201
     assert res.json()["name"] == "Server"
