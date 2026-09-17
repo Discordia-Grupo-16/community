@@ -1,0 +1,45 @@
+name: community-service
+
+services:
+  # Base de datos privada para Community
+  community-db:
+    image: postgres:16-alpine
+    container_name: community_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-admin}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-password}
+      POSTGRES_DB: ${DATABASE_NAME:-community_db}
+    ports:
+      - "${DATABASE_PORT:-5432}:5432"
+    volumes:
+      - community_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-admin} -d ${DATABASE_NAME:-community_db}"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  # Aplicación FastAPI
+  community-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: community_app
+    restart: unless-stopped
+    environment:
+      - DATABASE_HOST=community-db
+      - DATABASE_PORT=5432
+      - DATABASE_USER=${DATABASE_USER:-admin}
+      - DATABASE_PASSWORD=${DATABASE_PASSWORD:-password}
+      - DATABASE_NAME=${DATABASE_NAME:-community_db}
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - .:/app
+    depends_on:
+      community-db:
+        condition: service_healthy
+
+volumes:
+  community_postgres_data:
