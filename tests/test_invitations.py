@@ -40,9 +40,7 @@ def test_create_invitation_with_expiration(client: TestClient, auth_headers: dic
 
 def test_create_invitation_with_max_uses(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(
-        f"/servers/{server_id}/invites/", data={"max_uses": 10}, headers=auth_headers
-    )
+    res = client.post(f"/servers/{server_id}/invites/", data={"max_uses": 10}, headers=auth_headers)
     assert res.status_code == 201
     assert res.json()["max_uses"] == 10
 
@@ -72,9 +70,7 @@ def test_create_invitation_invalid_expires(client: TestClient, auth_headers: dic
 
 def test_create_invitation_invalid_max_uses(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(
-        f"/servers/{server_id}/invites/", data={"max_uses": 0}, headers=auth_headers
-    )
+    res = client.post(f"/servers/{server_id}/invites/", data={"max_uses": 0}, headers=auth_headers)
     assert res.status_code == 422
 
 

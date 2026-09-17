@@ -21,9 +21,7 @@ def _get_server_or_404(server_id: uuid.UUID, db: Session):
 def _require_owner(server, current_user: uuid.UUID):
     # Until a full permission system is in place, only the server owner can manage roles.
     if server.owner_id != current_user:
-        raise HTTPException(
-            status_code=403, detail="Only the server owner can manage roles"
-        )
+        raise HTTPException(status_code=403, detail="Only the server owner can manage roles")
 
 
 @router.post("/", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
@@ -37,9 +35,7 @@ def create_role(
     if not name:
         raise HTTPException(status_code=422, detail="Role name cannot be empty")
     if len(name) > 100:
-        raise HTTPException(
-            status_code=422, detail="Role name cannot exceed 100 characters"
-        )
+        raise HTTPException(status_code=422, detail="Role name cannot exceed 100 characters")
 
     server = _get_server_or_404(server_id, db)
     _require_owner(server, current_user)

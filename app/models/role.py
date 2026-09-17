@@ -19,6 +19,4 @@ class Role(Base):
     created_at = Column(DateTime, default=utcnow)
 
     server = relationship("Server", back_populates="roles")
-    member_roles = relationship(
-        "MemberRole", back_populates="role", cascade="all, delete-orphan"
-    )
+    member_roles = relationship("MemberRole", back_populates="role", cascade="all, delete-orphan")
