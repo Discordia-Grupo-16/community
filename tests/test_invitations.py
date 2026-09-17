@@ -109,9 +109,7 @@ def test_revoke_invitation_success(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
     code = res.json()["code"]
-    res = client.delete(
-        f"/servers/{server_id}/invitations/{code}", headers=auth_headers
-    )
+    res = client.delete(f"/servers/{server_id}/invitations/{code}", headers=auth_headers)
     assert res.status_code == 204
 
 
@@ -120,9 +118,7 @@ def test_revoke_invitation_no_longer_valid(client: TestClient, auth_headers: dic
     res = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
     code = res.json()["code"]
     client.delete(f"/servers/{server_id}/invitations/{code}", headers=auth_headers)
-    res = client.delete(
-        f"/servers/{server_id}/invitations/{code}", headers=auth_headers
-    )
+    res = client.delete(f"/servers/{server_id}/invitations/{code}", headers=auth_headers)
     assert res.status_code == 404
 
 
@@ -152,12 +148,8 @@ def test_list_invitations(client: TestClient, auth_headers: dict):
 # ──────────────────────────────────────────────
 
 
-def _create_invitation(
-    client: TestClient, headers: dict, server_id: str, **kwargs
-) -> str:
-    res = client.post(
-        f"/servers/{server_id}/invitations/", data=kwargs, headers=headers
-    )
+def _create_invitation(client: TestClient, headers: dict, server_id: str, **kwargs) -> str:
+    res = client.post(f"/servers/{server_id}/invitations/", data=kwargs, headers=headers)
     assert res.status_code == 201
     return res.json()["code"]
 
@@ -213,9 +205,7 @@ def test_join_max_uses_reached(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     code = _create_invitation(client, auth_headers, server_id, max_uses=1)
     client.post(f"/invites/{code}/accept", headers={"X-User-Id": str(uuid.uuid4())})
-    res = client.post(
-        f"/invites/{code}/accept", headers={"X-User-Id": str(uuid.uuid4())}
-    )
+    res = client.post(f"/invites/{code}/accept", headers={"X-User-Id": str(uuid.uuid4())})
     assert res.status_code == 410
 
 
@@ -223,9 +213,7 @@ def test_join_revoked_invitation(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     code = _create_invitation(client, auth_headers, server_id)
     client.delete(f"/servers/{server_id}/invitations/{code}", headers=auth_headers)
-    res = client.post(
-        f"/invites/{code}/accept", headers={"X-User-Id": str(uuid.uuid4())}
-    )
+    res = client.post(f"/invites/{code}/accept", headers={"X-User-Id": str(uuid.uuid4())})
     assert res.status_code == 404
 
 
@@ -267,7 +255,5 @@ def test_join_banned_user_rejected(client: TestClient, auth_headers: dict, db):
     )
     db.add(ban)
     db.commit()
-    res = client.post(
-        f"/invites/{code}/accept", headers={"X-User-Id": str(banned_user_id)}
-    )
+    res = client.post(f"/invites/{code}/accept", headers={"X-User-Id": str(banned_user_id)})
     assert res.status_code == 403
