@@ -1,0 +1,3 @@
+# Herramientas de desarrollo y CI. No van en la imagen de producción.
+ruff==0.6.9
+pytest-cov==5.0.0
