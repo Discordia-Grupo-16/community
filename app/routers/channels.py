@@ -9,7 +9,6 @@ from app.dependencies import get_current_user
 from app.schemas import ChannelOut
 
 router = APIRouter(prefix="/servers/{server_id}/channels", tags=["channels"])
-channel_router = APIRouter(prefix="/channels", tags=["channels"])
 
 VALID_TYPES = {"text", "voice"}
 
@@ -157,16 +156,15 @@ def update_channel(
     return channel
 
 
-@channel_router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_channel(
     channel_id: uuid.UUID,
+    server_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    channel = db.query(models.Channel).filter(models.Channel.id == channel_id).first()
-    if not channel:
-        raise HTTPException(status_code=404, detail="Channel not found")
-    server = _get_server_or_404(channel.server_id, db)
+    server = _get_server_or_404(server_id, db)
     _require_owner(server, current_user)
+    channel = _get_channel_or_404(channel_id, server_id, db)
     db.delete(channel)
     db.commit()
