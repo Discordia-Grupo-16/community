@@ -46,6 +46,21 @@ class ServerOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# --- Role ---
+
+
+class RoleOut(BaseModel):
+    id: uuid.UUID
+    server_id: uuid.UUID
+    name: str
+    is_default: bool
+    permissions: int
+    position: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 # --- Member ---
 
 
