@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, Form, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import models
-from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.schemas import ChannelOut
@@ -93,19 +92,7 @@ def create_channel(
         )
         .first()
     )
-    duplicate = (
-        db.query(models.Channel)
-        .filter(
-            models.Channel.server_id == server_id,
-            models.Channel.name == name,
-        )
-        .first()
-    )
     if duplicate:
-        raise HTTPException(
-            status_code=409,
-            detail="A channel with that name already exists in this server",
-        )
         raise HTTPException(
             status_code=409,
             detail="A channel with that name already exists in this server",
@@ -125,9 +112,10 @@ def create_channel(
     return channel
 
 
-@channel_router.patch("/{channel_id}", response_model=ChannelOut)
+@router.patch("/{channel_id}", response_model=ChannelOut)
 def update_channel(
     channel_id: uuid.UUID,
+    server_id: uuid.UUID,
     name: str | None = Form(None),
     topic: str | None = Form(None),
     db: Session = Depends(get_db),
@@ -159,10 +147,6 @@ def update_channel(
                 status_code=409,
                 detail="A channel with that name already exists in this server",
             )
-            raise HTTPException(
-                status_code=409,
-                detail="A channel with that name already exists in this server",
-            )
         channel.name = name
 
     if topic is not None:
@@ -179,7 +163,9 @@ def delete_channel(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    channel = _get_channel_or_404(channel_id, db)
+    channel = db.query(models.Channel).filter(models.Channel.id == channel_id).first()
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
     server = _get_server_or_404(channel.server_id, db)
     _require_owner(server, current_user)
     db.delete(channel)

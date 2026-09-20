@@ -1,6 +1,5 @@
 import uuid
 
-
 from fastapi.testclient import TestClient
 
 
@@ -21,11 +20,6 @@ def test_create_text_channel_success(client: TestClient, auth_headers: dict):
         data={"name": "announcements", "type": "text"},
         headers=auth_headers,
     )
-    res = client.post(
-        f"/servers/{server_id}/channels/",
-        data={"name": "announcements", "type": "text"},
-        headers=auth_headers,
-    )
     assert res.status_code == 201
     data = res.json()
     assert data["name"] == "announcements"
@@ -40,20 +34,12 @@ def test_create_voice_channel_success(client: TestClient, auth_headers: dict):
         data={"name": "gaming", "type": "voice"},
         headers=auth_headers,
     )
-    res = client.post(
-        f"/servers/{server_id}/channels/",
-        data={"name": "gaming", "type": "voice"},
-        headers=auth_headers,
-    )
     assert res.status_code == 201
     assert res.json()["type"] == "voice"
 
 
 def test_create_channel_default_type_is_text(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(
-        f"/servers/{server_id}/channels/", data={"name": "chat"}, headers=auth_headers
-    )
     res = client.post(
         f"/servers/{server_id}/channels/", data={"name": "chat"}, headers=auth_headers
     )
@@ -64,9 +50,6 @@ def test_create_channel_default_type_is_text(client: TestClient, auth_headers: d
 def test_create_channel_position_is_last(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     # server already has 2 default channels (position 0 and 1)
-    res = client.post(
-        f"/servers/{server_id}/channels/", data={"name": "third"}, headers=auth_headers
-    )
     res = client.post(
         f"/servers/{server_id}/channels/", data={"name": "third"}, headers=auth_headers
     )
@@ -96,19 +79,11 @@ def test_create_channel_duplicate_name(client: TestClient, auth_headers: dict):
     res = client.post(
         f"/servers/{server_id}/channels/", data={"name": "rules"}, headers=auth_headers
     )
-    res = client.post(
-        f"/servers/{server_id}/channels/", data={"name": "rules"}, headers=auth_headers
-    )
     assert res.status_code == 409
 
 
 def test_create_channel_invalid_type(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(
-        f"/servers/{server_id}/channels/",
-        data={"name": "chat", "type": "video"},
-        headers=auth_headers,
-    )
     res = client.post(
         f"/servers/{server_id}/channels/",
         data={"name": "chat", "type": "video"},
@@ -162,19 +137,6 @@ def test_list_channels_server_not_found(client: TestClient, auth_headers: dict):
 # Editar canal
 # ──────────────────────────────────────────────
 
-
-def _create_channel(
-    client: TestClient,
-    headers: dict,
-    server_id: str,
-    name: str = "general",
-    type: str = "text",
-) -> str:
-    res = client.post(
-        f"/servers/{server_id}/channels/",
-        data={"name": name, "type": type},
-        headers=headers,
-    )
 
 def _create_channel(
     client: TestClient,
