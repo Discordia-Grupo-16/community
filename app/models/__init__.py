@@ -7,11 +7,11 @@ from app.models.server import Server
 from app.models.server_member import ServerMember
 
 __all__ = [
-    "Server",
-    "Channel",
-    "ServerMember",
-    "Role",
-    "MemberRole",
-    "Invitation",
     "BannedMember",
+    "Channel",
+    "Invitation",
+    "MemberRole",
+    "Role",
+    "Server",
+    "ServerMember",
 ]

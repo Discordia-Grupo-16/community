@@ -9,6 +9,7 @@ from app.dependencies import get_current_user
 from app.schemas import ChannelOut
 
 router = APIRouter(prefix="/servers/{server_id}/channels", tags=["channels"])
+channel_router = APIRouter(prefix="/channels", tags=["channels"])
 
 VALID_TYPES = {"text", "voice"}
 
@@ -37,6 +38,31 @@ def _get_channel_or_404(channel_id: uuid.UUID, server_id: uuid.UUID, db: Session
     if not channel:
         raise HTTPException(status_code=404, detail="Channel not found")
     return channel
+
+
+@router.get("/", response_model=list[ChannelOut])
+def list_channels(
+    server_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    _get_server_or_404(server_id, db)
+    is_member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
+    if not is_member:
+        raise HTTPException(status_code=403, detail="You are not a member of this server")
+    return (
+        db.query(models.Channel)
+        .filter(models.Channel.server_id == server_id)
+        .order_by(models.Channel.position)
+        .all()
+    )
 
 
 @router.post("/", response_model=ChannelOut, status_code=status.HTTP_201_CREATED)
@@ -88,8 +114,8 @@ def create_channel(
 
 @router.patch("/{channel_id}", response_model=ChannelOut)
 def update_channel(
-    server_id: uuid.UUID,
     channel_id: uuid.UUID,
+    server_id: uuid.UUID,
     name: str | None = Form(None),
     topic: str | None = Form(None),
     db: Session = Depends(get_db),
@@ -131,15 +157,16 @@ def update_channel(
     return channel
 
 
-@router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+@channel_router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_channel(
-    server_id: uuid.UUID,
     channel_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    server = _get_server_or_404(server_id, db)
-    _require_owner(server, current_user)  # TODO: replace with full permission check
-    channel = _get_channel_or_404(channel_id, server_id, db)
+    channel = db.query(models.Channel).filter(models.Channel.id == channel_id).first()
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+    server = _get_server_or_404(channel.server_id, db)
+    _require_owner(server, current_user)
     db.delete(channel)
     db.commit()

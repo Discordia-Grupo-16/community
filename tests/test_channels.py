@@ -107,6 +107,30 @@ def test_create_channel_server_not_found(client: TestClient, auth_headers: dict)
 
 
 # ──────────────────────────────────────────────
+# Listar canales
+# ──────────────────────────────────────────────
+
+
+def test_list_channels_member(client: TestClient, auth_headers: dict):
+    server_id = _create_server(client, auth_headers)
+    res = client.get(f"/servers/{server_id}/channels/", headers=auth_headers)
+    assert res.status_code == 200
+    assert len(res.json()) == 2  # default text + voice channels
+
+
+def test_list_channels_non_member_forbidden(client: TestClient, auth_headers: dict):
+    server_id = _create_server(client, auth_headers)
+    other = {"X-User-Id": str(uuid.uuid4())}
+    res = client.get(f"/servers/{server_id}/channels/", headers=other)
+    assert res.status_code == 403
+
+
+def test_list_channels_server_not_found(client: TestClient, auth_headers: dict):
+    res = client.get(f"/servers/{uuid.uuid4()}/channels/", headers=auth_headers)
+    assert res.status_code == 404
+
+
+# ──────────────────────────────────────────────
 # Editar canal
 # ──────────────────────────────────────────────
 
@@ -227,15 +251,15 @@ def test_update_channel_not_found(client: TestClient, auth_headers: dict):
 def test_delete_channel_success(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     channel_id = _create_channel(client, auth_headers, server_id, name="to-delete")
-    res = client.delete(f"/servers/{server_id}/channels/{channel_id}", headers=auth_headers)
+    res = client.delete(f"/channels/{channel_id}", headers=auth_headers)
     assert res.status_code == 204
 
 
 def test_delete_channel_no_longer_exists(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     channel_id = _create_channel(client, auth_headers, server_id, name="bye")
-    client.delete(f"/servers/{server_id}/channels/{channel_id}", headers=auth_headers)
-    res = client.delete(f"/servers/{server_id}/channels/{channel_id}", headers=auth_headers)
+    client.delete(f"/channels/{channel_id}", headers=auth_headers)
+    res = client.delete(f"/channels/{channel_id}", headers=auth_headers)
     assert res.status_code == 404
 
 
@@ -246,12 +270,10 @@ def test_delete_channel_non_owner_forbidden(client: TestClient, auth_headers: di
     server_id = _create_server(client, auth_headers)
     channel_id = _create_channel(client, auth_headers, server_id, name="protected")
     other = {"X-User-Id": str(uuid.uuid4())}
-    res = client.delete(f"/servers/{server_id}/channels/{channel_id}", headers=other)
+    res = client.delete(f"/channels/{channel_id}", headers=other)
     assert res.status_code == 403
 
 
 def test_delete_channel_not_found(client: TestClient, auth_headers: dict):
-    server_id = _create_server(client, auth_headers)
-    fake_id = str(uuid.uuid4())
-    res = client.delete(f"/servers/{server_id}/channels/{fake_id}", headers=auth_headers)
+    res = client.delete(f"/channels/{uuid.uuid4()}", headers=auth_headers)
     assert res.status_code == 404

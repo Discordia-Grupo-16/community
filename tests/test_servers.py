@@ -162,3 +162,62 @@ def test_owner_cannot_leave_server(client: TestClient, auth_headers: dict):
 def test_leave_server_not_found(client: TestClient, auth_headers: dict):
     res = client.delete(f"/servers/{uuid.uuid4()}/members/me", headers=auth_headers)
     assert res.status_code == 404
+
+
+def test_leave_server_not_a_member(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("Some Server"), headers=auth_headers)
+    server_id = res.json()["id"]
+    other = {"X-User-Id": str(uuid.uuid4())}
+    res = client.delete(f"/servers/{server_id}/members/me", headers=other)
+    assert res.status_code == 404
+
+
+# ──────────────────────────────────────────────
+# Obtener servidor
+# ──────────────────────────────────────────────
+
+
+def test_get_server_success(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("Get Test"), headers=auth_headers)
+    server_id = res.json()["id"]
+    res = client.get(f"/servers/{server_id}", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json()["id"] == server_id
+
+
+def test_get_server_non_member_forbidden(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("Private Server"), headers=auth_headers)
+    server_id = res.json()["id"]
+    other = {"X-User-Id": str(uuid.uuid4())}
+    res = client.get(f"/servers/{server_id}", headers=other)
+    assert res.status_code == 403
+
+
+def test_get_server_not_found(client: TestClient, auth_headers: dict):
+    res = client.get(f"/servers/{uuid.uuid4()}", headers=auth_headers)
+    assert res.status_code == 404
+
+
+# ──────────────────────────────────────────────
+# Eliminar servidor
+# ──────────────────────────────────────────────
+
+
+def test_delete_server_success(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("To Delete"), headers=auth_headers)
+    server_id = res.json()["id"]
+    res = client.delete(f"/servers/{server_id}", headers=auth_headers)
+    assert res.status_code == 204
+
+
+def test_delete_server_non_owner_forbidden(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("Protected"), headers=auth_headers)
+    server_id = res.json()["id"]
+    other = {"X-User-Id": str(uuid.uuid4())}
+    res = client.delete(f"/servers/{server_id}", headers=other)
+    assert res.status_code == 403
+
+
+def test_delete_server_not_found(client: TestClient, auth_headers: dict):
+    res = client.delete(f"/servers/{uuid.uuid4()}", headers=auth_headers)
+    assert res.status_code == 404
