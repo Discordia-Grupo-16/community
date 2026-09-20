@@ -26,8 +26,15 @@ def _require_owner(server, current_user: uuid.UUID):
         raise HTTPException(status_code=403, detail="Only the server owner can manage channels")
 
 
-def _get_channel_or_404(channel_id: uuid.UUID, db: Session):
-    channel = db.query(models.Channel).filter(models.Channel.id == channel_id).first()
+def _get_channel_or_404(channel_id: uuid.UUID, server_id: uuid.UUID, db: Session):
+    channel = (
+        db.query(models.Channel)
+        .filter(
+            models.Channel.id == channel_id,
+            models.Channel.server_id == server_id,
+        )
+        .first()
+    )
     if not channel:
         raise HTTPException(status_code=404, detail="Channel not found")
     return channel
@@ -105,17 +112,20 @@ def create_channel(
     return channel
 
 
-@channel_router.patch("/{channel_id}", response_model=ChannelOut)
+@router.patch("/{channel_id}", response_model=ChannelOut)
 def update_channel(
     channel_id: uuid.UUID,
+    server_id: uuid.UUID,
     name: str | None = Form(None),
     topic: str | None = Form(None),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    channel = _get_channel_or_404(channel_id, db)
-    server = _get_server_or_404(channel.server_id, db)
-    _require_owner(server, current_user)
+    server = _get_server_or_404(server_id, db)
+    _require_owner(
+        server, current_user
+    )  # TODO Until a full permission system is in place, only the server owner can manage roles.
+    channel = _get_channel_or_404(channel_id, server_id, db)
 
     if name is not None:
         name = name.strip()
@@ -126,7 +136,7 @@ def update_channel(
         duplicate = (
             db.query(models.Channel)
             .filter(
-                models.Channel.server_id == channel.server_id,
+                models.Channel.server_id == server_id,
                 models.Channel.name == name,
                 models.Channel.id != channel_id,
             )
@@ -153,7 +163,9 @@ def delete_channel(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    channel = _get_channel_or_404(channel_id, db)
+    channel = db.query(models.Channel).filter(models.Channel.id == channel_id).first()
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
     server = _get_server_or_404(channel.server_id, db)
     _require_owner(server, current_user)
     db.delete(channel)
