@@ -71,7 +71,9 @@ Docs interactivas: `http://localhost:8000/docs`.
 
 ### Probar endpoints desde Swagger
 
-Los endpoints requieren el header `X-User-Id` con un UUID que identifica al usuario. Como el servicio de identidad es externo, podés usar cualquier UUID válido para pruebas locales:
+Los endpoints requieren el header `X-User-Id` con un UUID que identifica al usuario. Cuando el tráfico llega a través del API Gateway, este header lo inyecta el gateway automáticamente a partir del JWT validado — no hace falta enviarlo manualmente.
+
+Para pruebas directas contra Swagger (`http://localhost:8000/docs`) sin pasar por el gateway, agregá el header manualmente con cualquier UUID válido:
 
 ```
 550e8400-e29b-41d4-a716-446655440000
