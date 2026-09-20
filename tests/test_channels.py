@@ -12,7 +12,6 @@ def _create_server(client: TestClient, headers: dict, name: str = "Test Server")
 # --- CA 1: Successful creation ---
 
 
-
 def test_create_text_channel_success(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.post(
@@ -60,7 +59,6 @@ def test_create_channel_position_is_last(client: TestClient, auth_headers: dict)
 # --- CA 2: Invalid or duplicate name ---
 
 
-
 def test_create_channel_empty_name(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.post(f"/servers/{server_id}/channels/", data={"name": ""}, headers=auth_headers)
@@ -93,7 +91,6 @@ def test_create_channel_invalid_type(client: TestClient, auth_headers: dict):
 
 
 # --- CA 3: No permissions ---
-
 
 
 def test_create_channel_non_owner_forbidden(client: TestClient, auth_headers: dict):
@@ -155,7 +152,6 @@ def _create_channel(
 
 
 # --- CA 1: Successful edit ---
-
 
 
 def test_update_channel_name(client: TestClient, auth_headers: dict):
@@ -222,7 +218,6 @@ def test_update_channel_empty_name(client: TestClient, auth_headers: dict):
 # --- CA 2: No permissions ---
 
 
-
 def test_update_channel_non_owner_forbidden(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     channel_id = _create_channel(client, auth_headers, server_id, name="chat")
@@ -251,7 +246,6 @@ def test_update_channel_not_found(client: TestClient, auth_headers: dict):
 # ──────────────────────────────────────────────
 
 # --- CA 1: Successful deletion ---
-
 
 
 def test_delete_channel_success(client: TestClient, auth_headers: dict):
