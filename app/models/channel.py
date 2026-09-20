@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -14,6 +14,7 @@ class Channel(Base):
     server_id = Column(UUID(as_uuid=True), ForeignKey("servers.id"), nullable=False)
     name = Column(String(100), nullable=False)
     type = Column(String(20), nullable=False, default="text")  # text | voice
+    topic = Column(Text, nullable=True)
     position = Column(Integer, default=0)
     created_at = Column(DateTime, default=utcnow)
 

@@ -8,8 +8,10 @@ from pydantic import BaseModel, field_validator
 
 class ChannelOut(BaseModel):
     id: uuid.UUID
+    server_id: uuid.UUID
     name: str
     type: str
+    topic: str | None
     position: int
     created_at: datetime
 
