@@ -20,8 +20,12 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column("roles", sa.Column("permissions", sa.Integer(), nullable=True))
     op.drop_column("roles", "color")
+    op.add_column("roles", sa.Column("permissions", sa.Integer(), nullable=True))
+    op.drop_column("roles", "color")
 
 
 def downgrade() -> None:
+    op.add_column("roles", sa.Column("color", sa.String(7), nullable=True))
+    op.drop_column("roles", "permissions")
     op.add_column("roles", sa.Column("color", sa.String(7), nullable=True))
     op.drop_column("roles", "permissions")

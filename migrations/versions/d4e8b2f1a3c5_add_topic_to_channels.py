@@ -19,7 +19,9 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("channels", sa.Column("topic", sa.Text(), nullable=True))
+    op.add_column("channels", sa.Column("topic", sa.Text(), nullable=True))
 
 
 def downgrade() -> None:
+    op.drop_column("channels", "topic")
     op.drop_column("channels", "topic")

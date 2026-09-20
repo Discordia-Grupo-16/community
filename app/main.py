@@ -17,6 +17,7 @@ app.add_middleware(
 app.include_router(servers.router)
 app.include_router(roles.router)
 app.include_router(channels.router)
+app.include_router(channels.channel_router)
 app.include_router(invitations_router)
 app.include_router(invitations_join_router)
 
