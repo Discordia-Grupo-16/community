@@ -4,11 +4,13 @@ from fastapi import APIRouter, Depends, Form, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import models
+from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.schemas import ChannelOut
 
 router = APIRouter(prefix="/servers/{server_id}/channels", tags=["channels"])
+channel_router = APIRouter(prefix="/channels", tags=["channels"])
 
 VALID_TYPES = {"text", "voice"}
 
@@ -39,6 +41,31 @@ def _get_channel_or_404(channel_id: uuid.UUID, server_id: uuid.UUID, db: Session
     return channel
 
 
+@router.get("/", response_model=list[ChannelOut])
+def list_channels(
+    server_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    _get_server_or_404(server_id, db)
+    is_member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
+    if not is_member:
+        raise HTTPException(status_code=403, detail="You are not a member of this server")
+    return (
+        db.query(models.Channel)
+        .filter(models.Channel.server_id == server_id)
+        .order_by(models.Channel.position)
+        .all()
+    )
+
+
 @router.post("/", response_model=ChannelOut, status_code=status.HTTP_201_CREATED)
 def create_channel(
     server_id: uuid.UUID,
@@ -66,7 +93,19 @@ def create_channel(
         )
         .first()
     )
+    duplicate = (
+        db.query(models.Channel)
+        .filter(
+            models.Channel.server_id == server_id,
+            models.Channel.name == name,
+        )
+        .first()
+    )
     if duplicate:
+        raise HTTPException(
+            status_code=409,
+            detail="A channel with that name already exists in this server",
+        )
         raise HTTPException(
             status_code=409,
             detail="A channel with that name already exists in this server",
@@ -86,9 +125,8 @@ def create_channel(
     return channel
 
 
-@router.patch("/{channel_id}", response_model=ChannelOut)
+@channel_router.patch("/{channel_id}", response_model=ChannelOut)
 def update_channel(
-    server_id: uuid.UUID,
     channel_id: uuid.UUID,
     name: str | None = Form(None),
     topic: str | None = Form(None),
@@ -121,6 +159,10 @@ def update_channel(
                 status_code=409,
                 detail="A channel with that name already exists in this server",
             )
+            raise HTTPException(
+                status_code=409,
+                detail="A channel with that name already exists in this server",
+            )
         channel.name = name
 
     if topic is not None:
@@ -131,15 +173,14 @@ def update_channel(
     return channel
 
 
-@router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+@channel_router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_channel(
-    server_id: uuid.UUID,
     channel_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    server = _get_server_or_404(server_id, db)
-    _require_owner(server, current_user)  # TODO: replace with full permission check
-    channel = _get_channel_or_404(channel_id, server_id, db)
+    channel = _get_channel_or_404(channel_id, db)
+    server = _get_server_or_404(channel.server_id, db)
+    _require_owner(server, current_user)
     db.delete(channel)
     db.commit()
