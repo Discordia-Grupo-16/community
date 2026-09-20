@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.schemas import InvitationOut
+from app.schemas import InvitationOut, MemberOut
 
-router = APIRouter(prefix="/servers/{server_id}/invites", tags=["invitations"])
+router = APIRouter(prefix="/servers/{server_id}/invitations", tags=["invitations"])
+join_router = APIRouter(prefix="/invites", tags=["invitations"])
 
 
 def _get_server_or_404(server_id: uuid.UUID, db: Session):
@@ -104,3 +105,58 @@ def revoke_invitation(
 
     db.delete(invitation)
     db.commit()
+
+
+@join_router.post("/{code}/accept", response_model=MemberOut, status_code=status.HTTP_200_OK)
+def join_server(
+    code: str,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    invitation = db.query(models.Invitation).filter(models.Invitation.code == code).first()
+
+    # CA 2: invalid invitation (not found, expired, or max uses reached)
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitation not found or no longer valid")
+
+    now = datetime.now(timezone.utc)
+    if invitation.expires_at and invitation.expires_at.replace(tzinfo=timezone.utc) < now:
+        raise HTTPException(status_code=410, detail="Invitation has expired")
+
+    if invitation.max_uses is not None and invitation.uses >= invitation.max_uses:
+        raise HTTPException(
+            status_code=410, detail="Invitation has reached its maximum number of uses"
+        )
+
+    # CA 4: banned user
+    banned = (
+        db.query(models.BannedMember)
+        .filter(
+            models.BannedMember.server_id == invitation.server_id,
+            models.BannedMember.user_id == current_user,
+        )
+        .first()
+    )
+    if banned:
+        raise HTTPException(status_code=403, detail="You are banned from this server")
+
+    # CA 3: already a member — return existing membership without error
+    existing = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == invitation.server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
+    if existing:
+        return existing
+
+    # CA 1: join server
+    member = models.ServerMember(server_id=invitation.server_id, user_id=current_user)
+    db.add(member)
+
+    invitation.uses += 1
+    db.commit()
+    db.refresh(member)
+    return member

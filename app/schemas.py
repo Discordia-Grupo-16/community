@@ -84,6 +84,7 @@ class InvitationOut(BaseModel):
 
 class MemberOut(BaseModel):
     id: uuid.UUID
+    server_id: uuid.UUID
     user_id: uuid.UUID
     joined_at: datetime
 
