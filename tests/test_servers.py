@@ -1,4 +1,5 @@
 import io
+import uuid
 
 from fastapi.testclient import TestClient
 
@@ -114,8 +115,109 @@ def test_list_my_servers(client: TestClient, auth_headers: dict):
     assert "Server B" in names
 
 
+# ──────────────────────────────────────────────
+# Abandonar servidor
+# ──────────────────────────────────────────────
+
+# --- CA 1: Abandono exitoso ---
+
+
+def test_leave_server_removes_membership(client: TestClient, auth_headers: dict, db):
+    import uuid as uuid_mod
+
+    from app import models as m
+
+    res = client.post("/servers/", data=_form("Leave Test"), headers=auth_headers)
+    server_id = res.json()["id"]
+    other_id = uuid_mod.uuid4()
+    member = m.ServerMember(server_id=uuid_mod.UUID(server_id), user_id=other_id)
+    db.add(member)
+    db.commit()
+
+    other = {"X-User-Id": str(other_id)}
+    res = client.delete(f"/servers/{server_id}/members/me", headers=other)
+    assert res.status_code == 204
+
+    still_member = (
+        db.query(m.ServerMember)
+        .filter(
+            m.ServerMember.server_id == uuid_mod.UUID(server_id),
+            m.ServerMember.user_id == other_id,
+        )
+        .first()
+    )
+    assert still_member is None
+
+
+# --- CA 2: Owner no puede abandonar ---
+
+
 def test_owner_cannot_leave_server(client: TestClient, auth_headers: dict):
     res = client.post("/servers/", data=_form("Owner Server"), headers=auth_headers)
     server_id = res.json()["id"]
-    res = client.post(f"/servers/{server_id}/leave", headers=auth_headers)
+    res = client.delete(f"/servers/{server_id}/members/me", headers=auth_headers)
     assert res.status_code == 400
+
+
+def test_leave_server_not_found(client: TestClient, auth_headers: dict):
+    res = client.delete(f"/servers/{uuid.uuid4()}/members/me", headers=auth_headers)
+    assert res.status_code == 404
+
+
+def test_leave_server_not_a_member(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("Some Server"), headers=auth_headers)
+    server_id = res.json()["id"]
+    other = {"X-User-Id": str(uuid.uuid4())}
+    res = client.delete(f"/servers/{server_id}/members/me", headers=other)
+    assert res.status_code == 404
+
+
+# ──────────────────────────────────────────────
+# Obtener servidor
+# ──────────────────────────────────────────────
+
+
+def test_get_server_success(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("Get Test"), headers=auth_headers)
+    server_id = res.json()["id"]
+    res = client.get(f"/servers/{server_id}", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json()["id"] == server_id
+
+
+def test_get_server_non_member_forbidden(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("Private Server"), headers=auth_headers)
+    server_id = res.json()["id"]
+    other = {"X-User-Id": str(uuid.uuid4())}
+    res = client.get(f"/servers/{server_id}", headers=other)
+    assert res.status_code == 403
+
+
+def test_get_server_not_found(client: TestClient, auth_headers: dict):
+    res = client.get(f"/servers/{uuid.uuid4()}", headers=auth_headers)
+    assert res.status_code == 404
+
+
+# ──────────────────────────────────────────────
+# Eliminar servidor
+# ──────────────────────────────────────────────
+
+
+def test_delete_server_success(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("To Delete"), headers=auth_headers)
+    server_id = res.json()["id"]
+    res = client.delete(f"/servers/{server_id}", headers=auth_headers)
+    assert res.status_code == 204
+
+
+def test_delete_server_non_owner_forbidden(client: TestClient, auth_headers: dict):
+    res = client.post("/servers/", data=_form("Protected"), headers=auth_headers)
+    server_id = res.json()["id"]
+    other = {"X-User-Id": str(uuid.uuid4())}
+    res = client.delete(f"/servers/{server_id}", headers=other)
+    assert res.status_code == 403
+
+
+def test_delete_server_not_found(client: TestClient, auth_headers: dict):
+    res = client.delete(f"/servers/{uuid.uuid4()}", headers=auth_headers)
+    assert res.status_code == 404
