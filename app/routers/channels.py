@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Form, HTTPException, status
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.rabbitmq import publish
 from app.schemas import ChannelOut
 
 router = APIRouter(prefix="/servers/{server_id}/channels", tags=["channels"])
@@ -71,6 +72,7 @@ def create_channel(
     type: str = Form("text"),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
 ):
     name = name.strip()
     if not name:
@@ -108,6 +110,11 @@ def create_channel(
     db.add(channel)
     db.commit()
     db.refresh(channel)
+    publish(
+        "community.channel.created",
+        {"channelId": str(channel.id), "serverId": str(server_id), "name": channel.name, "type": channel.type},
+        x_correlation_id,
+    )
     return channel
 
 
@@ -119,6 +126,7 @@ def update_channel(
     topic: str | None = Form(None),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
 ):
     server = _get_server_or_404(server_id, db)
     _require_owner(
@@ -153,6 +161,11 @@ def update_channel(
 
     db.commit()
     db.refresh(channel)
+    publish(
+        "community.channel.updated",
+        {"channelId": str(channel_id), "serverId": str(server_id), "name": channel.name, "type": channel.type},
+        x_correlation_id,
+    )
     return channel
 
 
@@ -162,9 +175,15 @@ def delete_channel(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
 ):
     server = _get_server_or_404(server_id, db)
     _require_owner(server, current_user)
     channel = _get_channel_or_404(channel_id, server_id, db)
     db.delete(channel)
     db.commit()
+    publish(
+        "community.channel.deleted",
+        {"channelId": str(channel_id), "serverId": str(server_id)},
+        x_correlation_id,
+    )

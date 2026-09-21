@@ -2,12 +2,13 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Form, HTTPException, status
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.rabbitmq import publish
 from app.schemas import InvitationOut, MemberOut
 
 router = APIRouter(prefix="/servers/{server_id}/invitations", tags=["invitations"])
@@ -112,6 +113,7 @@ def join_server(
     code: str,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
 ):
     invitation = db.query(models.Invitation).filter(models.Invitation.code == code).first()
 
@@ -159,4 +161,9 @@ def join_server(
     invitation.uses += 1
     db.commit()
     db.refresh(member)
+    publish(
+        "community.member.joined",
+        {"serverId": str(invitation.server_id), "userId": str(current_user)},
+        x_correlation_id,
+    )
     return member

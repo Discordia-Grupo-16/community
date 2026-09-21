@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.rabbitmq import publish
 from app.schemas import ServerOut
 
 router = APIRouter(prefix="/servers", tags=["servers"])
@@ -45,6 +46,7 @@ def create_server(
     icon: UploadFile | None = File(None),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
 ):
     # CA 2: validar nombre
     name = _validate_name(name)
@@ -71,8 +73,31 @@ def create_server(
     member = models.ServerMember(server_id=server.id, user_id=current_user)
     db.add(member)
 
+    db.flush()  # genera IDs de canales antes del commit
+    general_id, voz_id = general.id, voz.id
+
     db.commit()
     db.refresh(server)
+    publish(
+        "community.server.created",
+        {"serverId": str(server.id), "name": name, "ownerId": str(current_user)},
+        x_correlation_id,
+    )
+    publish(
+        "community.member.joined",
+        {"serverId": str(server.id), "userId": str(current_user)},
+        x_correlation_id,
+    )
+    publish(
+        "community.channel.created",
+        {"channelId": str(general_id), "serverId": str(server.id), "name": "general", "type": "text"},
+        x_correlation_id,
+    )
+    publish(
+        "community.channel.created",
+        {"channelId": str(voz_id), "serverId": str(server.id), "name": "voz-general", "type": "voice"},
+        x_correlation_id,
+    )
     return server
 
 
@@ -132,6 +157,7 @@ def leave_server(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
 ):
     server = db.query(models.Server).filter(models.Server.id == server_id).first()
     if not server:
@@ -156,3 +182,8 @@ def leave_server(
 
     db.delete(member)
     db.commit()
+    publish(
+        "community.member.left",
+        {"serverId": str(server_id), "userId": str(current_user)},
+        x_correlation_id,
+    )

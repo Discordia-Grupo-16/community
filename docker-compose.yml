@@ -20,6 +20,22 @@ services:
       timeout: 3s
       retries: 5
 
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: community_rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   # Aplicación FastAPI
   community-service:
     build:
@@ -33,12 +49,15 @@ services:
       - DATABASE_USER=${DATABASE_USER:-admin}
       - DATABASE_PASSWORD=${DATABASE_PASSWORD:-password}
       - DATABASE_NAME=${DATABASE_NAME:-community_db}
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
     ports:
       - "${PORT:-8000}:8000"
     volumes:
       - .:/app
     depends_on:
       community-db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
 volumes:
