@@ -18,14 +18,14 @@ join_router = APIRouter(prefix="/invites", tags=["invitations"])
 def _get_server_or_404(server_id: uuid.UUID, db: Session):
     server = db.query(models.Server).filter(models.Server.id == server_id).first()
     if not server:
-        raise HTTPException(status_code=404, detail="Server not found")
+        raise HTTPException(status_code=404, detail="Servidor no encontrado")
     return server
 
 
 def _require_owner(server, current_user: uuid.UUID):
     # TODO: replace with full permission check (invite permission bit)
     if server.owner_id != current_user:
-        raise HTTPException(status_code=403, detail="Only the server owner can manage invitations")
+        raise HTTPException(status_code=403, detail="Solo el owner puede gestionar las invitaciones")
 
 
 def _generate_unique_code(db: Session) -> str:
@@ -33,7 +33,7 @@ def _generate_unique_code(db: Session) -> str:
         code = secrets.token_urlsafe(12)[:20]
         if not db.query(models.Invitation).filter(models.Invitation.code == code).first():
             return code
-    raise HTTPException(status_code=500, detail="Could not generate unique invitation code")
+    raise HTTPException(status_code=500, detail="No se pudo generar un código de invitación único")
 
 
 @router.post("/", response_model=InvitationOut, status_code=status.HTTP_201_CREATED)
@@ -45,9 +45,9 @@ def create_invitation(
     current_user: uuid.UUID = Depends(get_current_user),
 ):
     if expires_in_hours is not None and expires_in_hours <= 0:
-        raise HTTPException(status_code=422, detail="expires_in_hours must be a positive number")
+        raise HTTPException(status_code=422, detail="expires_in_hours debe ser un número positivo")
     if max_uses is not None and max_uses <= 0:
-        raise HTTPException(status_code=422, detail="max_uses must be a positive number")
+        raise HTTPException(status_code=422, detail="max_uses debe ser un número positivo")
 
     server = _get_server_or_404(server_id, db)
     _require_owner(server, current_user)
@@ -102,7 +102,7 @@ def revoke_invitation(
         .first()
     )
     if not invitation:
-        raise HTTPException(status_code=404, detail="Invitation not found")
+        raise HTTPException(status_code=404, detail="Invitación no encontrada")
 
     db.delete(invitation)
     db.commit()
@@ -119,15 +119,15 @@ def join_server(
 
     # CA 2: invalid invitation (not found, expired, or max uses reached)
     if not invitation:
-        raise HTTPException(status_code=404, detail="Invitation not found or no longer valid")
+        raise HTTPException(status_code=404, detail="Invitación no encontrada o no válida")
 
     now = datetime.now(timezone.utc)
     if invitation.expires_at and invitation.expires_at.replace(tzinfo=timezone.utc) < now:
-        raise HTTPException(status_code=410, detail="Invitation has expired")
+        raise HTTPException(status_code=410, detail="La invitación ha expirado")
 
     if invitation.max_uses is not None and invitation.uses >= invitation.max_uses:
         raise HTTPException(
-            status_code=410, detail="Invitation has reached its maximum number of uses"
+            status_code=410, detail="La invitación alcanzó el máximo de usos"
         )
 
     # CA 4: banned user
@@ -140,7 +140,7 @@ def join_server(
         .first()
     )
     if banned:
-        raise HTTPException(status_code=403, detail="You are banned from this server")
+        raise HTTPException(status_code=403, detail="Estás baneado de este servidor")
 
     # CA 3: already a member — return existing membership without error
     existing = (

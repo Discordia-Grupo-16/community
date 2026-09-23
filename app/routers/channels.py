@@ -17,13 +17,13 @@ VALID_TYPES = {"text", "voice"}
 def _get_server_or_404(server_id: uuid.UUID, db: Session):
     server = db.query(models.Server).filter(models.Server.id == server_id).first()
     if not server:
-        raise HTTPException(status_code=404, detail="Server not found")
+        raise HTTPException(status_code=404, detail="Servidor no encontrado")
     return server
 
 
 def _require_owner(server, current_user: uuid.UUID):
     if server.owner_id != current_user:
-        raise HTTPException(status_code=403, detail="Only the server owner can manage channels")
+        raise HTTPException(status_code=403, detail="Solo el owner puede gestionar los canales")
 
 
 def _get_channel_or_404(channel_id: uuid.UUID, server_id: uuid.UUID, db: Session):
@@ -36,7 +36,7 @@ def _get_channel_or_404(channel_id: uuid.UUID, server_id: uuid.UUID, db: Session
         .first()
     )
     if not channel:
-        raise HTTPException(status_code=404, detail="Channel not found")
+        raise HTTPException(status_code=404, detail="Canal no encontrado")
     return channel
 
 
@@ -56,7 +56,7 @@ def list_channels(
         .first()
     )
     if not is_member:
-        raise HTTPException(status_code=403, detail="You are not a member of this server")
+        raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
     return (
         db.query(models.Channel)
         .filter(models.Channel.server_id == server_id)
@@ -76,11 +76,11 @@ def create_channel(
 ):
     name = name.strip()
     if not name:
-        raise HTTPException(status_code=422, detail="Channel name cannot be empty")
+        raise HTTPException(status_code=422, detail="El nombre del canal no puede estar vacío")
     if len(name) > 100:
-        raise HTTPException(status_code=422, detail="Channel name cannot exceed 100 characters")
+        raise HTTPException(status_code=422, detail="El nombre del canal no puede superar los 100 caracteres")
     if type not in VALID_TYPES:
-        raise HTTPException(status_code=422, detail="Channel type must be 'text' or 'voice'")
+        raise HTTPException(status_code=422, detail="El tipo de canal debe ser 'text' o 'voice'")
 
     server = _get_server_or_404(server_id, db)
     _require_owner(server, current_user)
@@ -96,7 +96,7 @@ def create_channel(
     if duplicate:
         raise HTTPException(
             status_code=409,
-            detail="A channel with that name already exists in this server",
+            detail="Ya existe un canal con ese nombre en este servidor",
         )
 
     position = db.query(models.Channel).filter(models.Channel.server_id == server_id).count()
@@ -142,9 +142,9 @@ def update_channel(
     if name is not None:
         name = name.strip()
         if not name:
-            raise HTTPException(status_code=422, detail="Channel name cannot be empty")
+            raise HTTPException(status_code=422, detail="El nombre del canal no puede estar vacío")
         if len(name) > 100:
-            raise HTTPException(status_code=422, detail="Channel name cannot exceed 100 characters")
+            raise HTTPException(status_code=422, detail="El nombre del canal no puede superar los 100 caracteres")
         duplicate = (
             db.query(models.Channel)
             .filter(
@@ -157,7 +157,7 @@ def update_channel(
         if duplicate:
             raise HTTPException(
                 status_code=409,
-                detail="A channel with that name already exists in this server",
+                detail="Ya existe un canal con ese nombre en este servidor",
             )
         channel.name = name
 
