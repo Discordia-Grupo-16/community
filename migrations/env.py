@@ -24,12 +24,18 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def get_url() -> str:
+    host = os.environ.get("DATABASE_HOST", "localhost")
+    port = os.environ.get("DATABASE_PORT", "5432")
+    user = os.environ.get("DATABASE_USER", "admin")
+    password = os.environ.get("DATABASE_PASSWORD", "password")
+    name = os.environ.get("DATABASE_NAME", "community_db")
+    return f"postgresql+psycopg://{user}:{password}@{host}:{port}/{name}"
+
+
 def run_migrations_online() -> None:
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    from sqlalchemy import create_engine
+    connectable = create_engine(get_url(), poolclass=pool.NullPool)
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
