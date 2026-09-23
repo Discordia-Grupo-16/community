@@ -112,7 +112,12 @@ def create_channel(
     db.refresh(channel)
     publish(
         "community.channel.created",
-        {"channelId": str(channel.id), "serverId": str(server_id), "name": channel.name, "type": channel.type},
+        {
+            "channelId": str(channel.id),
+            "serverId": str(server_id),
+            "name": channel.name,
+            "type": channel.type,
+        },
         x_correlation_id,
     )
     return channel
@@ -163,7 +168,12 @@ def update_channel(
     db.refresh(channel)
     publish(
         "community.channel.updated",
-        {"channelId": str(channel_id), "serverId": str(server_id), "name": channel.name, "type": channel.type},
+        {
+            "channelId": str(channel_id),
+            "serverId": str(server_id),
+            "name": channel.name,
+            "type": channel.type,
+        },
         x_correlation_id,
     )
     return channel

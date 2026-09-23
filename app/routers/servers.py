@@ -90,12 +90,22 @@ def create_server(
     )
     publish(
         "community.channel.created",
-        {"channelId": str(general_id), "serverId": str(server.id), "name": "general", "type": "text"},
+        {
+            "channelId": str(general_id),
+            "serverId": str(server.id),
+            "name": "general",
+            "type": "text",
+        },
         x_correlation_id,
     )
     publish(
         "community.channel.created",
-        {"channelId": str(voz_id), "serverId": str(server.id), "name": "voz-general", "type": "voice"},
+        {
+            "channelId": str(voz_id),
+            "serverId": str(server.id),
+            "name": "voz-general",
+            "type": "voice",
+        },
         x_correlation_id,
     )
     return server

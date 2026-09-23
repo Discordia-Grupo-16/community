@@ -5,7 +5,7 @@ from logging.config import fileConfig
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import pool
 
 from app import models  # noqa: F401 — importar modelos para que Alembic los detecte
 from app.database import Base
@@ -35,6 +35,7 @@ def get_url() -> str:
 
 def run_migrations_online() -> None:
     from sqlalchemy import create_engine
+
     connectable = create_engine(get_url(), poolclass=pool.NullPool)
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
