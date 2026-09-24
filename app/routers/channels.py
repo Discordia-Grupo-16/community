@@ -78,7 +78,9 @@ def create_channel(
     if not name:
         raise HTTPException(status_code=422, detail="El nombre del canal no puede estar vacío")
     if len(name) > 100:
-        raise HTTPException(status_code=422, detail="El nombre del canal no puede superar los 100 caracteres")
+        raise HTTPException(
+            status_code=422, detail="El nombre del canal no puede superar los 100 caracteres"
+        )
     if type not in VALID_TYPES:
         raise HTTPException(status_code=422, detail="El tipo de canal debe ser 'text' o 'voice'")
 
@@ -144,7 +146,9 @@ def update_channel(
         if not name:
             raise HTTPException(status_code=422, detail="El nombre del canal no puede estar vacío")
         if len(name) > 100:
-            raise HTTPException(status_code=422, detail="El nombre del canal no puede superar los 100 caracteres")
+            raise HTTPException(
+                status_code=422, detail="El nombre del canal no puede superar los 100 caracteres"
+            )
         duplicate = (
             db.query(models.Channel)
             .filter(

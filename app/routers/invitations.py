@@ -25,7 +25,9 @@ def _get_server_or_404(server_id: uuid.UUID, db: Session):
 def _require_owner(server, current_user: uuid.UUID):
     # TODO: replace with full permission check (invite permission bit)
     if server.owner_id != current_user:
-        raise HTTPException(status_code=403, detail="Solo el owner puede gestionar las invitaciones")
+        raise HTTPException(
+            status_code=403, detail="Solo el owner puede gestionar las invitaciones"
+        )
 
 
 def _generate_unique_code(db: Session) -> str:
@@ -126,9 +128,7 @@ def join_server(
         raise HTTPException(status_code=410, detail="La invitación ha expirado")
 
     if invitation.max_uses is not None and invitation.uses >= invitation.max_uses:
-        raise HTTPException(
-            status_code=410, detail="La invitación alcanzó el máximo de usos"
-        )
+        raise HTTPException(status_code=410, detail="La invitación alcanzó el máximo de usos")
 
     # CA 4: banned user
     banned = (

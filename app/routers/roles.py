@@ -35,7 +35,9 @@ def create_role(
     if not name:
         raise HTTPException(status_code=422, detail="El nombre del rol no puede estar vacío")
     if len(name) > 100:
-        raise HTTPException(status_code=422, detail="El nombre del rol no puede superar los 100 caracteres")
+        raise HTTPException(
+            status_code=422, detail="El nombre del rol no puede superar los 100 caracteres"
+        )
 
     server = _get_server_or_404(server_id, db)
     _require_owner(server, current_user)
