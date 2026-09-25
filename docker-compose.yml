@@ -56,5 +56,7 @@ services:
       rabbitmq:
         condition: service_healthy
 
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
 volumes:
   community_postgres_data:

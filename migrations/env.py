@@ -14,6 +14,10 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+database_url = os.environ.get("DATABASE_URL")
+if database_url:
+    config.set_main_option("sqlalchemy.url", database_url)
+
 target_metadata = Base.metadata
 
 
@@ -25,6 +29,10 @@ def run_migrations_offline() -> None:
 
 
 def get_url() -> str:
+    env_url = os.environ.get("DATABASE_URL")
+    if env_url:
+        return env_url
+
     host = os.environ.get("DATABASE_HOST", "localhost")
     port = os.environ.get("DATABASE_PORT", "5432")
     user = os.environ.get("DATABASE_USER", "admin")
