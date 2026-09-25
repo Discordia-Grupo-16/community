@@ -4,7 +4,7 @@ services:
   # Base de datos privada para Community
   community-db:
     image: postgres:16-alpine
-    container_name: community_postgres
+    container_name: community-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DATABASE_USER:-admin}
@@ -22,7 +22,6 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
-    container_name: community_rabbitmq
     restart: unless-stopped
     ports:
       - "5672:5672"
@@ -41,7 +40,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: community_app
+    container_name: community-service
     restart: unless-stopped
     environment:
       - DATABASE_URL=postgresql+psycopg://${DATABASE_USER:-admin}:${DATABASE_PASSWORD:-password}@community-db:5432/${DATABASE_NAME:-community_db}
