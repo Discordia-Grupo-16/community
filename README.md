@@ -5,7 +5,7 @@ Microservicio de gestión de servidores, canales y miembros.
 ## Requisitos
 
 - Python 3.12
-- PostgreSQL corriendo localmente en el puerto 5432
+- Docker (para levantar Postgres y RabbitMQ)
 
 ## Setup
 
@@ -30,31 +30,27 @@ pip install -r requirements.txt -r requirements-dev.txt
 `requirements.txt` son las dependencias de runtime, las que van a la imagen de Docker.
 `requirements-dev.txt` son las herramientas de lint y cobertura que usa el CI.
 
-Copiá el archivo de variables de entorno y ajustá si es necesario:
+Copiá el archivo de variables de entorno:
 
 ```bash
 cp .env.example .env
 ```
 
-Por defecto usa usuario `postgres` con contraseña `postgres`. Si tu instalación local es distinta, editá `DATABASE_URL` en `.env`.
+El `.env.example` tiene valores que funcionan con la infraestructura levantada por el `docker-compose.yml` de este repo. Si usás Postgres o RabbitMQ con otras credenciales, editá `DATABASE_URL` y `RABBITMQ_URL` en `.env`.
 
-## Base de datos
+## Infraestructura local (Postgres + RabbitMQ)
 
-**Con Postgres instalado localmente:**
-
-```bash
-psql -U postgres -c "CREATE DATABASE community_db;"
-psql -U postgres -c "CREATE DATABASE community_test_db;"
-```
-
-**Con Docker:**
+El `docker-compose.yml` levanta la base de datos y RabbitMQ. No levanta la app — eso se hace con uvicorn para poder usar `--reload` durante el desarrollo.
 
 ```bash
-docker exec <nombre-del-contenedor> psql -U postgres -c "CREATE DATABASE community_db;"
-docker exec <nombre-del-contenedor> psql -U postgres -c "CREATE DATABASE community_test_db;"
+docker compose up -d community-db rabbitmq
 ```
 
-Aplicá las migraciones sobre la base principal:
+Esto deja corriendo:
+- Postgres en `localhost:5432` (usuario `admin`, contraseña `password`, base `community_db`)
+- RabbitMQ en `localhost:5672`, management UI en `http://localhost:15672` (usuario `guest`, contraseña `guest`)
+
+Aplicá las migraciones sobre la base:
 
 ```bash
 alembic upgrade head
@@ -80,6 +76,23 @@ Para pruebas directas contra Swagger (`http://localhost:8000/docs`) sin pasar po
 ```
 
 En Swagger, agregalo en el campo `X-User-Id` antes de ejecutar cada request. Para endpoints con ícono opcional, dejá el campo sin tildar ("Send empty value" debe estar desmarcado).
+
+## Eventos publicados al bus
+
+Cada operación que modifica estado publica un evento al exchange `discordia.events` de RabbitMQ (routing key = `eventType`):
+
+| Evento | Cuándo |
+|---|---|
+| `community.server.created` | Se crea un servidor |
+| `community.member.joined` | Un usuario se une (al crear servidor o aceptar invitación) |
+| `community.member.left` | Un usuario abandona un servidor |
+| `community.channel.created` | Se crea un canal |
+| `community.channel.updated` | Se edita un canal |
+| `community.channel.deleted` | Se elimina un canal |
+
+Si RabbitMQ no está disponible al momento del publish, el servicio loguea el error y continúa — la operación HTTP no falla.
+
+Para ver los eventos en tiempo real, creá una cola en `http://localhost:15672`, bindeala al exchange `discordia.events` con routing key `#` y usá Get Messages.
 
 ## Correr los tests
 
