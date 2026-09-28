@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app import models
 from app.database import get_db
 from app.dependencies import get_current_user
-from app import models
+from app.rabbitmq import publish
 from app.schemas import ServerOut
 
 router = APIRouter(prefix="/servers", tags=["servers"])
@@ -45,6 +46,7 @@ def create_server(
     icon: UploadFile | None = File(None),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
 ):
     # CA 2: validar nombre
     name = _validate_name(name)
@@ -71,8 +73,41 @@ def create_server(
     member = models.ServerMember(server_id=server.id, user_id=current_user)
     db.add(member)
 
+    db.flush()  # genera IDs de canales antes del commit
+    general_id, voz_id = general.id, voz.id
+
     db.commit()
     db.refresh(server)
+    publish(
+        "community.server.created",
+        {"serverId": str(server.id), "name": name, "ownerId": str(current_user)},
+        x_correlation_id,
+    )
+    publish(
+        "community.member.joined",
+        {"serverId": str(server.id), "userId": str(current_user)},
+        x_correlation_id,
+    )
+    publish(
+        "community.channel.created",
+        {
+            "channelId": str(general_id),
+            "serverId": str(server.id),
+            "name": "general",
+            "type": "text",
+        },
+        x_correlation_id,
+    )
+    publish(
+        "community.channel.created",
+        {
+            "channelId": str(voz_id),
+            "serverId": str(server.id),
+            "name": "voz-general",
+            "type": "voice",
+        },
+        x_correlation_id,
+    )
     return server
 
 
@@ -82,9 +117,7 @@ def list_my_servers(
     current_user: uuid.UUID = Depends(get_current_user),
 ):
     memberships = (
-        db.query(models.ServerMember)
-        .filter(models.ServerMember.user_id == current_user)
-        .all()
+        db.query(models.ServerMember).filter(models.ServerMember.user_id == current_user).all()
     )
     server_ids = [m.server_id for m in memberships]
     return db.query(models.Server).filter(models.Server.id.in_(server_ids)).all()
@@ -100,10 +133,14 @@ def get_server(
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
-    is_member = db.query(models.ServerMember).filter(
-        models.ServerMember.server_id == server_id,
-        models.ServerMember.user_id == current_user,
-    ).first()
+    is_member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
@@ -125,11 +162,12 @@ def delete_server(
     db.commit()
 
 
-@router.post("/{server_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{server_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
 def leave_server(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
 ):
     server = db.query(models.Server).filter(models.Server.id == server_id).first()
     if not server:
@@ -141,12 +179,21 @@ def leave_server(
             detail="El owner debe transferir la propiedad o eliminar el servidor antes de salir",
         )
 
-    member = db.query(models.ServerMember).filter(
-        models.ServerMember.server_id == server_id,
-        models.ServerMember.user_id == current_user,
-    ).first()
+    member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
     if not member:
         raise HTTPException(status_code=404, detail="No sos miembro de este servidor")
 
     db.delete(member)
     db.commit()
+    publish(
+        "community.member.left",
+        {"serverId": str(server_id), "userId": str(current_user)},
+        x_correlation_id,
+    )

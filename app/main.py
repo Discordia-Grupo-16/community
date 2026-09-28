@@ -1,10 +1,16 @@
 from fastapi import FastAPI
 
-from app.routers import servers
+from app.routers import channels, roles, servers
+from app.routers.invitations import join_router as invitations_join_router
+from app.routers.invitations import router as invitations_router
 
 app = FastAPI(title="Discordia — Community Service")
 
 app.include_router(servers.router)
+app.include_router(roles.router)
+app.include_router(channels.router)
+app.include_router(invitations_router)
+app.include_router(invitations_join_router)
 
 
 @app.get("/health")

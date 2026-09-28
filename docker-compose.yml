@@ -1,0 +1,44 @@
+name: community-service
+
+services:
+  # Base de datos privada para Community
+  community-db:
+    image: postgres:16-alpine
+    container_name: community-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-admin}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-password}
+      POSTGRES_DB: ${DATABASE_NAME:-community_db}
+    ports:
+      - "${DATABASE_PORT:-5432}:5432"
+    volumes:
+      - community_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-admin} -d ${DATABASE_NAME:-community_db}"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  # Aplicación FastAPI
+  community-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: community-service
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgresql+psycopg://${DATABASE_USER:-admin}:${DATABASE_PASSWORD:-password}@community-db:5432/${DATABASE_NAME:-community_db}
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - .:/app
+    depends_on:
+      community-db:
+        condition: service_healthy
+
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+volumes:
+  community_postgres_data:

@@ -1,0 +1,25 @@
+# community/.github/workflows/ci.yml
+# Replaces the ~130 inline lines. The pipeline itself lives in discordia-ci
+ 
+name: CI
+ 
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [develop, main]
+ 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+ 
+jobs:
+  ci:
+    uses: Discordia-Grupo-16/discordia-ci/.github/workflows/python-service.yml@v1
+    with:
+      test-db-name: community_test_db
+      coverage-threshold: 70
+      extra-env: |
+        IDENTITY_SERVICE_URL=http://localhost:8001
+        BUS_URL=redis://localhost:6379
+ 

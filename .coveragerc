@@ -1,0 +1,7 @@
+[run]
+source = app
+omit =
+    app/models/*
+
+[report]
+show_missing = True

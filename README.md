@@ -5,7 +5,7 @@ Microservicio de gestión de servidores, canales y miembros.
 ## Requisitos
 
 - Python 3.12
-- PostgreSQL corriendo localmente en el puerto 5432
+- Docker (para levantar Postgres y RabbitMQ)
 
 ## Setup
 
@@ -24,34 +24,33 @@ source .venv/bin/activate
 ```
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 ```
 
-Copiá el archivo de variables de entorno y ajustá si es necesario:
+`requirements.txt` son las dependencias de runtime, las que van a la imagen de Docker.
+`requirements-dev.txt` son las herramientas de lint y cobertura que usa el CI.
+
+Copiá el archivo de variables de entorno:
 
 ```bash
 cp .env.example .env
 ```
 
-Por defecto usa usuario `postgres` con contraseña `postgres`. Si tu instalación local es distinta, editá `DATABASE_URL` en `.env`.
+El `.env.example` tiene valores que funcionan con la infraestructura levantada por el `docker-compose.yml` de este repo. Si usás Postgres o RabbitMQ con otras credenciales, editá `DATABASE_URL` y `RABBITMQ_URL` en `.env`.
 
-## Base de datos
+## Infraestructura local (Postgres + RabbitMQ)
 
-**Con Postgres instalado localmente:**
-
-```bash
-psql -U postgres -c "CREATE DATABASE community_db;"
-psql -U postgres -c "CREATE DATABASE community_test_db;"
-```
-
-**Con Docker:**
+El `docker-compose.yml` levanta la base de datos y RabbitMQ. No levanta la app — eso se hace con uvicorn para poder usar `--reload` durante el desarrollo.
 
 ```bash
-docker exec <nombre-del-contenedor> psql -U postgres -c "CREATE DATABASE community_db;"
-docker exec <nombre-del-contenedor> psql -U postgres -c "CREATE DATABASE community_test_db;"
+docker compose up -d community-db rabbitmq
 ```
 
-Aplicá las migraciones sobre la base principal:
+Esto deja corriendo:
+- Postgres en `localhost:5432` (usuario `admin`, contraseña `password`, base `community_db`)
+- RabbitMQ en `localhost:5672`, management UI en `http://localhost:15672` (usuario `guest`, contraseña `guest`)
+
+Aplicá las migraciones sobre la base:
 
 ```bash
 alembic upgrade head
@@ -68,13 +67,32 @@ Docs interactivas: `http://localhost:8000/docs`.
 
 ### Probar endpoints desde Swagger
 
-Los endpoints requieren el header `X-User-Id` con un UUID que identifica al usuario. Como el servicio de identidad es externo, podés usar cualquier UUID válido para pruebas locales:
+Los endpoints requieren el header `X-User-Id` con un UUID que identifica al usuario. Cuando el tráfico llega a través del API Gateway, este header lo inyecta el gateway automáticamente a partir del JWT validado — no hace falta enviarlo manualmente.
+
+Para pruebas directas contra Swagger (`http://localhost:8000/docs`) sin pasar por el gateway, agregá el header manualmente con cualquier UUID válido:
 
 ```
 550e8400-e29b-41d4-a716-446655440000
 ```
 
 En Swagger, agregalo en el campo `X-User-Id` antes de ejecutar cada request. Para endpoints con ícono opcional, dejá el campo sin tildar ("Send empty value" debe estar desmarcado).
+
+## Eventos publicados al bus
+
+Cada operación que modifica estado publica un evento al exchange `discordia.events` de RabbitMQ (routing key = `eventType`):
+
+| Evento | Cuándo |
+|---|---|
+| `community.server.created` | Se crea un servidor |
+| `community.member.joined` | Un usuario se une (al crear servidor o aceptar invitación) |
+| `community.member.left` | Un usuario abandona un servidor |
+| `community.channel.created` | Se crea un canal |
+| `community.channel.updated` | Se edita un canal |
+| `community.channel.deleted` | Se elimina un canal |
+
+Si RabbitMQ no está disponible al momento del publish, el servicio loguea el error y continúa — la operación HTTP no falla.
+
+Para ver los eventos en tiempo real, creá una cola en `http://localhost:15672`, bindeala al exchange `discordia.events` con routing key `#` y usá Get Messages.
 
 ## Correr los tests
 
@@ -83,3 +101,35 @@ Los tests usan `community_test_db` y crean/eliminan las tablas solos — no hace
 ```bash
 pytest tests/ -v
 ```
+
+Para reproducir el gate del CI:
+
+```bash
+pytest tests/ --cov=app --cov-report=term-missing --cov-fail-under=70
+```
+
+Falla si la cobertura baja de 70%.
+
+## Lint
+
+El CI corre ruff en modo bloqueante. Antes de abrir un PR:
+
+```bash
+ruff check .
+ruff format --check .
+```
+
+Para arreglar automáticamente:
+
+```bash
+ruff check --fix .
+ruff format .
+```
+
+La config está en `ruff.toml`.
+
+## CI
+
+Cada push a una rama con PR abierto contra `develop` dispara el pipeline: lint, tests con
+gate de cobertura ≥70%, build de la imagen Docker y escaneo de secretos sobre el historial
+completo. El merge queda bloqueado si alguno falla.

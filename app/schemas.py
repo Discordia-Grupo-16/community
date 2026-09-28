@@ -1,14 +1,17 @@
 import uuid
 from datetime import datetime
-from pydantic import BaseModel, field_validator
 
+from pydantic import BaseModel, field_validator
 
 # --- Channel ---
 
+
 class ChannelOut(BaseModel):
     id: uuid.UUID
+    server_id: uuid.UUID
     name: str
     type: str
+    topic: str | None
     position: int
     created_at: datetime
 
@@ -16,6 +19,7 @@ class ChannelOut(BaseModel):
 
 
 # --- Server ---
+
 
 class ServerCreate(BaseModel):
     name: str
@@ -44,10 +48,43 @@ class ServerOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# --- Role ---
+
+
+class RoleOut(BaseModel):
+    id: uuid.UUID
+    server_id: uuid.UUID
+    name: str
+    is_default: bool
+    permissions: int
+    position: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# --- Invitation ---
+
+
+class InvitationOut(BaseModel):
+    id: uuid.UUID
+    server_id: uuid.UUID
+    code: str
+    created_by: uuid.UUID
+    expires_at: datetime | None
+    max_uses: int | None
+    uses: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 # --- Member ---
+
 
 class MemberOut(BaseModel):
     id: uuid.UUID
+    server_id: uuid.UUID
     user_id: uuid.UUID
     joined_at: datetime
 

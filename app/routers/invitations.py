@@ -1,0 +1,169 @@
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app import models
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.rabbitmq import publish
+from app.schemas import InvitationOut, MemberOut
+
+router = APIRouter(prefix="/servers/{server_id}/invitations", tags=["invitations"])
+join_router = APIRouter(prefix="/invites", tags=["invitations"])
+
+
+def _get_server_or_404(server_id: uuid.UUID, db: Session):
+    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    if not server:
+        raise HTTPException(status_code=404, detail="Servidor no encontrado")
+    return server
+
+
+def _require_owner(server, current_user: uuid.UUID):
+    # TODO: replace with full permission check (invite permission bit)
+    if server.owner_id != current_user:
+        raise HTTPException(
+            status_code=403, detail="Solo el owner puede gestionar las invitaciones"
+        )
+
+
+def _generate_unique_code(db: Session) -> str:
+    for _ in range(5):
+        code = secrets.token_urlsafe(12)[:20]
+        if not db.query(models.Invitation).filter(models.Invitation.code == code).first():
+            return code
+    raise HTTPException(status_code=500, detail="No se pudo generar un código de invitación único")
+
+
+@router.post("/", response_model=InvitationOut, status_code=status.HTTP_201_CREATED)
+def create_invitation(
+    server_id: uuid.UUID,
+    expires_in_hours: int | None = Form(None),
+    max_uses: int | None = Form(None),
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    if expires_in_hours is not None and expires_in_hours <= 0:
+        raise HTTPException(status_code=422, detail="expires_in_hours debe ser un número positivo")
+    if max_uses is not None and max_uses <= 0:
+        raise HTTPException(status_code=422, detail="max_uses debe ser un número positivo")
+
+    server = _get_server_or_404(server_id, db)
+    _require_owner(server, current_user)
+
+    expires_at = None
+    if expires_in_hours:
+        expires_at = datetime.now(timezone.utc) + timedelta(hours=expires_in_hours)
+
+    code = _generate_unique_code(db)
+
+    invitation = models.Invitation(
+        server_id=server_id,
+        code=code,
+        created_by=current_user,
+        expires_at=expires_at,
+        max_uses=max_uses,
+        uses=0,
+    )
+    db.add(invitation)
+    db.commit()
+    db.refresh(invitation)
+    return invitation
+
+
+@router.get("/", response_model=list[InvitationOut])
+def list_invitations(
+    server_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    server = _get_server_or_404(server_id, db)
+    _require_owner(server, current_user)
+    return db.query(models.Invitation).filter(models.Invitation.server_id == server_id).all()
+
+
+@router.delete("/{code}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_invitation(
+    server_id: uuid.UUID,
+    code: str,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    server = _get_server_or_404(server_id, db)
+    _require_owner(server, current_user)
+
+    invitation = (
+        db.query(models.Invitation)
+        .filter(
+            models.Invitation.code == code,
+            models.Invitation.server_id == server_id,
+        )
+        .first()
+    )
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitación no encontrada")
+
+    db.delete(invitation)
+    db.commit()
+
+
+@join_router.post("/{code}/accept", response_model=MemberOut, status_code=status.HTTP_200_OK)
+def join_server(
+    code: str,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+):
+    invitation = db.query(models.Invitation).filter(models.Invitation.code == code).first()
+
+    # CA 2: invalid invitation (not found, expired, or max uses reached)
+    if not invitation:
+        raise HTTPException(status_code=404, detail="Invitación no encontrada o no válida")
+
+    now = datetime.now(timezone.utc)
+    if invitation.expires_at and invitation.expires_at.replace(tzinfo=timezone.utc) < now:
+        raise HTTPException(status_code=410, detail="La invitación ha expirado")
+
+    if invitation.max_uses is not None and invitation.uses >= invitation.max_uses:
+        raise HTTPException(status_code=410, detail="La invitación alcanzó el máximo de usos")
+
+    # CA 4: banned user
+    banned = (
+        db.query(models.BannedMember)
+        .filter(
+            models.BannedMember.server_id == invitation.server_id,
+            models.BannedMember.user_id == current_user,
+        )
+        .first()
+    )
+    if banned:
+        raise HTTPException(status_code=403, detail="Estás baneado de este servidor")
+
+    # CA 3: already a member — return existing membership without error
+    existing = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == invitation.server_id,
+            models.ServerMember.user_id == current_user,
+        )
+        .first()
+    )
+    if existing:
+        return existing
+
+    # CA 1: join server
+    member = models.ServerMember(server_id=invitation.server_id, user_id=current_user)
+    db.add(member)
+
+    invitation.uses += 1
+    db.commit()
+    db.refresh(member)
+    publish(
+        "community.member.joined",
+        {"serverId": str(invitation.server_id), "userId": str(current_user)},
+        x_correlation_id,
+    )
+    return member
