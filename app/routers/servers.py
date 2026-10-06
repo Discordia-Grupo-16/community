@@ -1,6 +1,7 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models
@@ -113,14 +114,24 @@ def create_server(
 
 @router.get("/", response_model=list[ServerOut])
 def list_my_servers(
+    with_user: uuid.UUID | None = Query(None, alias="withUser"),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    memberships = (
-        db.query(models.ServerMember).filter(models.ServerMember.user_id == current_user).all()
+    my_server_ids = select(models.ServerMember.server_id).where(
+        models.ServerMember.user_id == current_user
     )
-    server_ids = [m.server_id for m in memberships]
-    return db.query(models.Server).filter(models.Server.id.in_(server_ids)).all()
+    query = db.query(models.Server).filter(models.Server.id.in_(my_server_ids))
+
+    # SCRUM-26 CA 1: "servidores en común". Una lista vacía y no un 404 si el usuario no
+    # existe o no comparte servidores, para no revelar si la cuenta existe.
+    if with_user is not None:
+        their_server_ids = select(models.ServerMember.server_id).where(
+            models.ServerMember.user_id == with_user
+        )
+        query = query.filter(models.Server.id.in_(their_server_ids))
+
+    return query.all()
 
 
 @router.get("/{server_id}", response_model=ServerOut)
