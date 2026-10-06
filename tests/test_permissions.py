@@ -143,6 +143,54 @@ def test_member_has_combines_effective_and_has(db: Session):
     assert not permissions.member_has(db, server, user, permissions.BAN_MEMBERS)
 
 
+# --- effective_if_role_changes(): the CA2 simulation ---
+
+
+def test_simulating_a_change_on_a_role_the_user_holds(db: Session):
+    server = _server(db, uuid.uuid4())
+    user = uuid.uuid4()
+    member = _member(db, server, user)
+    role = _role(db, server, "Admin", permissions.ADMINISTRATOR)
+    _assign(db, member, role)
+
+    # Dropping ADMINISTRATOR from their only role leaves them with just the bit
+    # asked for: this is what makes the CA2 check refuse the edit.
+    got = permissions.effective_if_role_changes(
+        db, server, user, role.id, permissions.VIEW_CHANNEL
+    )
+    assert got == permissions.VIEW_CHANNEL
+
+
+def test_simulating_a_change_on_a_role_the_user_does_not_hold(db: Session):
+    server = _server(db, uuid.uuid4())
+    user = uuid.uuid4()
+    member = _member(db, server, user)
+    _assign(db, member, _role(db, server, "Mine", permissions.SEND_MESSAGES))
+    other = _role(db, server, "Other", permissions.ADMINISTRATOR)
+
+    got = permissions.effective_if_role_changes(db, server, user, other.id, permissions.NONE)
+    assert got == permissions.SEND_MESSAGES, "editing someone else's role changes nothing for them"
+
+
+def test_simulating_a_change_for_the_owner_keeps_everything(db: Session):
+    owner = uuid.uuid4()
+    server = _server(db, owner)
+    role = _role(db, server, "Admin", permissions.ADMINISTRATOR)
+
+    got = permissions.effective_if_role_changes(db, server, owner, role.id, permissions.NONE)
+    assert got == permissions.ALL
+
+
+def test_simulating_a_change_for_a_non_member(db: Session):
+    server = _server(db, uuid.uuid4())
+    role = _role(db, server, "Admin", permissions.ADMINISTRATOR)
+
+    got = permissions.effective_if_role_changes(
+        db, server, uuid.uuid4(), role.id, permissions.ALL
+    )
+    assert got == permissions.NONE, "a role grants nothing to someone who is not a member"
+
+
 # --- Hierarchy ---
 
 

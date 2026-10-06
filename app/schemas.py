@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, computed_field, field_validator
+
+from app import permissions
 
 # --- Channel ---
 
@@ -51,6 +53,17 @@ class ServerOut(BaseModel):
 # --- Role ---
 
 
+class RolePermissionsUpdate(BaseModel):
+    """Permisos de un rol, por nombre.
+
+    La API habla por nombre y nunca por el entero: nadie puede revisar en un PR
+    qué habilita `permissions = 73`. El bitmask es un detalle de cómo se guarda
+    (ADR-0011).
+    """
+
+    permissions: list[str]
+
+
 class RoleOut(BaseModel):
     id: uuid.UUID
     server_id: uuid.UUID
@@ -59,6 +72,12 @@ class RoleOut(BaseModel):
     permissions: int
     position: int
     created_at: datetime
+
+    @computed_field
+    @property
+    def permission_names(self) -> list[str]:
+        """El bitmask traducido, para que el cliente no replique la tabla."""
+        return permissions.to_names(self.permissions)
 
     model_config = {"from_attributes": True}
 

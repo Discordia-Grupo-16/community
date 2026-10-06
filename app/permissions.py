@@ -123,6 +123,38 @@ def member_has(
     return has(effective(db, server, user_id), required)
 
 
+def effective_if_role_changes(
+    db: Session,
+    server: models.Server,
+    user_id: uuid.UUID,
+    role_id: uuid.UUID,
+    new_permissions: int,
+) -> int:
+    """Permisos que tendría el usuario si ese rol pasara a valer `new_permissions`.
+
+    Responde la pregunta del CA2 de SCRUM-61 —"¿me estoy quitando a mí mismo la
+    administración?"— sin tocar la base: escribir el cambio para después
+    deshacerlo dejaría la transacción a medias si algo falla en el medio.
+
+    Para quien no tiene ese rol el resultado es el de siempre, porque editarlo
+    no le cambia nada.
+    """
+    if server.owner_id == user_id:
+        return ALL
+
+    member = _member(db, server.id, user_id)
+    if member is None:
+        return NONE
+
+    permissions = NONE
+    for role in _roles_of(db, member.id):
+        permissions |= new_permissions if role.id == role_id else (role.permissions or NONE)
+
+    if permissions & ADMINISTRATOR:
+        return ALL
+    return permissions
+
+
 # --- Jerarquía -------------------------------------------------------------
 
 
