@@ -202,6 +202,13 @@ def test_highest_position_of_a_member_without_roles(db: Session):
     assert permissions.highest_position(db, server, user) == -1
 
 
+def test_highest_position_of_a_non_member(db: Session):
+    # Happens when moderating someone who already left: they rank below
+    # everyone, so the action is allowed rather than crashing.
+    server = _server(db, uuid.uuid4())
+    assert permissions.highest_position(db, server, uuid.uuid4()) == -1
+
+
 def test_highest_position_takes_the_top_role(db: Session):
     server = _server(db, uuid.uuid4())
     user = uuid.uuid4()
