@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app import models
+from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.rabbitmq import publish
@@ -106,6 +106,14 @@ def create_server(
             "name": "voz-general",
             "type": "voice",
         },
+        x_correlation_id,
+    )
+    # Después de member.joined: primero existe la membresía y después se le
+    # fijan los permisos. El owner los tiene todos sin depender de ningún rol,
+    # así que `chat` ya lo sabe sin tener que conocer esa regla.
+    publish(
+        permissions.CHANGED_EVENT,
+        permissions.changed_event(db, server, [current_user]),
         x_correlation_id,
     )
     return server

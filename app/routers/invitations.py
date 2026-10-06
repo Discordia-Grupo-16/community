@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import models
+from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.rabbitmq import publish
@@ -164,6 +164,15 @@ def join_server(
     publish(
         "community.member.joined",
         {"serverId": str(invitation.server_id), "userId": str(current_user)},
+        x_correlation_id,
+    )
+    # Un miembro recién llegado entra sin permisos hasta que exista el rol por
+    # defecto (SCRUM-63). Se publica igual: `chat` necesita el bitmask desde el
+    # primer momento, y no tenerlo no es lo mismo que tenerlo en cero.
+    server = _get_server_or_404(invitation.server_id, db)
+    publish(
+        permissions.CHANGED_EVENT,
+        permissions.changed_event(db, server, [current_user]),
         x_correlation_id,
     )
     return member
