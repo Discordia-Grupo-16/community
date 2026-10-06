@@ -1,0 +1,191 @@
+"""Modelo de permisos de un servidor (ADR-0011).
+
+`community` es el único servicio que calcula permisos. Los demás reciben el
+bitmask ya resuelto por el bus y solo chequean bits; por eso las reglas del OR,
+del owner y de la jerarquía viven acá y en ningún otro lado.
+"""
+
+import uuid
+
+from sqlalchemy.orm import Session
+
+from app import models
+
+# --- Bits ------------------------------------------------------------------
+#
+# Los números son fijos y no se reusan: el valor ya está guardado en la columna
+# `roles.permissions` de todos los servidores, así que cambiar un bit de lugar
+# le cambia los permisos a todo el mundo en silencio. Si un permiso se elimina,
+# su bit queda libre para siempre.
+
+VIEW_CHANNEL = 1 << 0
+SEND_MESSAGES = 1 << 1
+CONNECT = 1 << 2
+MANAGE_CHANNELS = 1 << 3
+MANAGE_ROLES = 1 << 4
+KICK_MEMBERS = 1 << 5
+BAN_MEMBERS = 1 << 6
+MANAGE_SERVER = 1 << 7
+ADMINISTRATOR = 1 << 8
+
+#: Nombre público de cada bit. Es lo que entienden la API y las pantallas: el
+#: cliente manda `["VIEW_CHANNEL", "SEND_MESSAGES"]` y nunca el entero, que no
+#: se puede leer ni revisar en un PR.
+BY_NAME = {
+    "VIEW_CHANNEL": VIEW_CHANNEL,
+    "SEND_MESSAGES": SEND_MESSAGES,
+    "CONNECT": CONNECT,
+    "MANAGE_CHANNELS": MANAGE_CHANNELS,
+    "MANAGE_ROLES": MANAGE_ROLES,
+    "KICK_MEMBERS": KICK_MEMBERS,
+    "BAN_MEMBERS": BAN_MEMBERS,
+    "MANAGE_SERVER": MANAGE_SERVER,
+    "ADMINISTRATOR": ADMINISTRATOR,
+}
+
+#: Todos los bits definidos. Es lo que tiene el owner, y lo que implica
+#: ADMINISTRATOR.
+ALL = 0
+for _bit in BY_NAME.values():
+    ALL |= _bit
+
+#: Lo que recibe un miembro que entra a un servidor sin rol por defecto.
+NONE = 0
+
+
+def to_names(permissions: int) -> list[str]:
+    """Traduce un bitmask a la lista de nombres que expone la API.
+
+    Devuelve los nombres en el orden de `BY_NAME`, que es el de los bits, para
+    que dos respuestas con los mismos permisos sean siempre iguales.
+    """
+    return [name for name, bit in BY_NAME.items() if permissions & bit]
+
+
+def from_names(names: list[str]) -> int:
+    """Arma el bitmask a partir de los nombres recibidos por la API.
+
+    Lanza `ValueError` ante un nombre desconocido en vez de ignorarlo: un
+    permiso mal escrito que se descarta en silencio deja al rol con menos
+    permisos de los que el usuario creyó haberle dado.
+    """
+    permissions = NONE
+    for name in names:
+        if name not in BY_NAME:
+            raise ValueError(f"Permiso desconocido: {name}")
+        permissions |= BY_NAME[name]
+    return permissions
+
+
+def has(permissions: int, required: int) -> bool:
+    """Indica si un bitmask habilita `required`.
+
+    ADMINISTRATOR implica todo el resto, y se resuelve acá para que ningún
+    endpoint tenga que acordarse de chequearlo aparte.
+    """
+    if permissions & ADMINISTRATOR:
+        return True
+    return permissions & required == required
+
+
+# --- Permisos efectivos ----------------------------------------------------
+
+
+def effective(db: Session, server: models.Server, user_id: uuid.UUID) -> int:
+    """Permisos efectivos de un usuario en un servidor.
+
+    Es el OR de los permisos de todos sus roles. El owner los tiene todos sin
+    depender de ningún rol, y quien no es miembro no tiene ninguno.
+    """
+    if server.owner_id == user_id:
+        return ALL
+
+    member = _member(db, server.id, user_id)
+    if member is None:
+        return NONE
+
+    permissions = NONE
+    for role in _roles_of(db, member.id):
+        permissions |= role.permissions or NONE
+
+    # Un rol con ADMINISTRATOR habilita todo: se expande acá para que el
+    # bitmask que viaja por el bus ya diga la verdad completa y `chat` no tenga
+    # que conocer esta regla.
+    if permissions & ADMINISTRATOR:
+        return ALL
+    return permissions
+
+
+def member_has(
+    db: Session, server: models.Server, user_id: uuid.UUID, required: int
+) -> bool:
+    """Atajo de `has(effective(...), required)`, que es el chequeo de siempre."""
+    return has(effective(db, server, user_id), required)
+
+
+# --- Jerarquía -------------------------------------------------------------
+
+
+def highest_position(db: Session, server: models.Server, user_id: uuid.UUID) -> int:
+    """Posición del rol más alto de un usuario, para comparar jerarquías.
+
+    Un usuario sin roles queda en -1, por debajo de cualquier rol existente
+    (la posición más baja que asigna `create_role` es 0). El owner no pasa por
+    acá: `can_act_on` lo resuelve antes.
+    """
+    member = _member(db, server.id, user_id)
+    if member is None:
+        return -1
+
+    positions = [role.position or 0 for role in _roles_of(db, member.id)]
+    return max(positions, default=-1)
+
+
+def can_act_on(
+    db: Session, server: models.Server, actor_id: uuid.UUID, target_id: uuid.UUID
+) -> bool:
+    """Indica si `actor` puede moderar a `target` según la jerarquía.
+
+    La regla es la del ADR-0011: hace falta estar estrictamente por encima.
+    Empatar no alcanza, porque si no dos miembros del mismo rol podrían
+    expulsarse entre ellos.
+
+    No mira permisos: el llamador chequea KICK_MEMBERS o BAN_MEMBERS por su
+    cuenta. Son dos preguntas distintas y juntarlas esconde cuál de las dos
+    falló.
+    """
+    # El owner no es moderable por nadie, ni siquiera por un administrador: es
+    # la única garantía de que un servidor no se queda sin dueño.
+    if server.owner_id == target_id:
+        return False
+    if server.owner_id == actor_id:
+        return True
+
+    return highest_position(db, server, actor_id) > highest_position(
+        db, server, target_id
+    )
+
+
+# --- Consultas internas ----------------------------------------------------
+
+
+def _member(
+    db: Session, server_id: uuid.UUID, user_id: uuid.UUID
+) -> models.ServerMember | None:
+    return (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == user_id,
+        )
+        .first()
+    )
+
+
+def _roles_of(db: Session, member_id: uuid.UUID) -> list[models.Role]:
+    return (
+        db.query(models.Role)
+        .join(models.MemberRole, models.MemberRole.role_id == models.Role.id)
+        .filter(models.MemberRole.member_id == member_id)
+        .all()
+    )
