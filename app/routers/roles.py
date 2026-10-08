@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app import models, permissions
 from app.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, require_permission
 from app.rabbitmq import publish
 from app.schemas import RoleOut, RolePermissionsUpdate
 
@@ -40,10 +40,15 @@ def _members_with_role(db: Session, role_id: uuid.UUID) -> list[uuid.UUID]:
     return [row[0] for row in rows]
 
 
-def _require_owner(server, current_user: uuid.UUID):
-    # Until a full permission system is in place, only the server owner can manage roles.
-    if server.owner_id != current_user:
-        raise HTTPException(status_code=403, detail="Solo el owner puede gestionar los roles")
+def _require_manage_roles(db: Session, server, current_user: uuid.UUID):
+    """Crear y editar roles pide MANAGE_ROLES (ADR-0011)."""
+    require_permission(
+        db,
+        server,
+        current_user,
+        permissions.MANAGE_ROLES,
+        "No tenés permiso para gestionar los roles de este servidor",
+    )
 
 
 @router.post("/", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
@@ -62,7 +67,7 @@ def create_role(
         )
 
     server = _get_server_or_404(server_id, db)
-    _require_owner(server, current_user)
+    _require_manage_roles(db, server, current_user)
 
     position = db.query(models.Role).filter(models.Role.server_id == server_id).count()
 
@@ -96,12 +101,8 @@ def update_role_permissions(
     """
     server = _get_server_or_404(server_id, db)
 
-    # CA3: hace falta MANAGE_ROLES. Reemplaza al chequeo de owner, que era el
-    # TODO que este endpoint viene a cerrar.
-    if not permissions.member_has(db, server, current_user, permissions.MANAGE_ROLES):
-        raise HTTPException(
-            status_code=403, detail="No tenés permiso para gestionar los roles de este servidor"
-        )
+    # CA3: hace falta MANAGE_ROLES.
+    _require_manage_roles(db, server, current_user)
 
     role = _get_role_or_404(role_id, server_id, db)
 
@@ -173,10 +174,7 @@ def _authorize_assignment(
     tenés el permiso" y "el rol está por encima tuyo" se arreglan de formas
     distintas.
     """
-    if not permissions.member_has(db, server, actor, permissions.MANAGE_ROLES):
-        raise HTTPException(
-            status_code=403, detail="No tenés permiso para gestionar los roles de este servidor"
-        )
+    _require_manage_roles(db, server, actor)
     if not permissions.can_assign_role(db, server, actor, role):
         raise HTTPException(
             status_code=403,

@@ -30,6 +30,22 @@ def _validate_icon(icon: UploadFile) -> None:
     icon.file.seek(0)  # resetear para que pueda leerse de nuevo si se necesita
 
 
+def _visible(db: Session, server, current_user: uuid.UUID) -> ServerOut:
+    """Arma la respuesta ocultando los canales si falta VIEW_CHANNEL.
+
+    Se construye el modelo de salida antes de vaciar la lista: `channels` es
+    una relación con `delete-orphan`, así que asignarle [] al objeto del ORM
+    borraría los canales de la base en el próximo flush.
+
+    Los permisos del CP2 son por servidor y no por canal (los por canal son
+    SCRUM-66, optativa del CP3): o se ven todos o no se ve ninguno.
+    """
+    out = ServerOut.model_validate(server)
+    if not permissions.member_has(db, server, current_user, permissions.VIEW_CHANNEL):
+        out.channels = []
+    return out
+
+
 def _validate_name(name: str) -> str:
     name = name.strip()
     if not name:
@@ -128,7 +144,9 @@ def list_my_servers(
         db.query(models.ServerMember).filter(models.ServerMember.user_id == current_user).all()
     )
     server_ids = [m.server_id for m in memberships]
-    return db.query(models.Server).filter(models.Server.id.in_(server_ids)).all()
+    servers = db.query(models.Server).filter(models.Server.id.in_(server_ids)).all()
+    # Un chequeo por servidor: son los del usuario, no todos los del sistema.
+    return [_visible(db, server, current_user) for server in servers]
 
 
 @router.get("/{server_id}", response_model=ServerOut)
@@ -152,7 +170,7 @@ def get_server(
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
-    return server
+    return _visible(db, server, current_user)
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
