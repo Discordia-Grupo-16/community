@@ -198,6 +198,24 @@ def can_act_on(
     )
 
 
+def can_assign_role(
+    db: Session, server: models.Server, actor_id: uuid.UUID, role: models.Role
+) -> bool:
+    """Indica si `actor` puede dar o quitar ese rol.
+
+    Hace falta estar estrictamente por encima del rol, por la misma razón que
+    `can_act_on`: sin esta regla, cualquiera con MANAGE_ROLES se asignaría el
+    rol de administrador y escalaría solo. El CA3 de SCRUM-62 pide el permiso;
+    esto además impide usarlo para subir de nivel.
+
+    No mira MANAGE_ROLES: el llamador lo chequea aparte, para que un 403 diga
+    cuál de las dos cosas faltó.
+    """
+    if server.owner_id == actor_id:
+        return True
+    return highest_position(db, server, actor_id) > (role.position or 0)
+
+
 # --- Evento ----------------------------------------------------------------
 
 #: Lo que `community` publica cuando cambian los permisos de alguien. `chat` lo

@@ -146,6 +146,133 @@ def update_role_permissions(
     return role
 
 
+def _member_or_404(db: Session, server_id: uuid.UUID, user_id: uuid.UUID):
+    member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == user_id,
+        )
+        .first()
+    )
+    if not member:
+        raise HTTPException(status_code=404, detail="El usuario no es miembro de este servidor")
+    return member
+
+
+def _authorize_assignment(
+    db: Session,
+    server: models.Server,
+    actor: uuid.UUID,
+    target: uuid.UUID,
+    role: models.Role,
+) -> None:
+    """Chequea las tres condiciones de dar o quitar un rol.
+
+    Separadas a propósito: cada una devuelve su propio mensaje, porque "no
+    tenés el permiso" y "el rol está por encima tuyo" se arreglan de formas
+    distintas.
+    """
+    if not permissions.member_has(db, server, actor, permissions.MANAGE_ROLES):
+        raise HTTPException(
+            status_code=403, detail="No tenés permiso para gestionar los roles de este servidor"
+        )
+    if not permissions.can_assign_role(db, server, actor, role):
+        raise HTTPException(
+            status_code=403,
+            detail="No podés gestionar un rol que está en tu misma posición o por encima",
+        )
+    if not permissions.can_act_on(db, server, actor, target):
+        raise HTTPException(
+            status_code=403,
+            detail="No podés gestionar los roles de un miembro con jerarquía igual o superior",
+        )
+
+
+def _announce(db: Session, server, user_id: uuid.UUID, correlation_id: str) -> None:
+    publish(
+        permissions.CHANGED_EVENT,
+        permissions.changed_event(db, server, [user_id]),
+        correlation_id,
+    )
+
+
+@router.put("/{role_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def assign_role(
+    server_id: uuid.UUID,
+    role_id: uuid.UUID,
+    user_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+):
+    """Le da un rol a un miembro (CA1 de SCRUM-62).
+
+    Es idempotente: asignar dos veces el mismo rol deja el mismo estado y
+    responde igual. Repetir una asignación no es un error del cliente, y el
+    front puede reintentar sin pensarlo.
+    """
+    server = _get_server_or_404(server_id, db)
+    role = _get_role_or_404(role_id, server_id, db)
+    member = _member_or_404(db, server_id, user_id)
+    _authorize_assignment(db, server, current_user, user_id, role)
+
+    already = (
+        db.query(models.MemberRole)
+        .filter(
+            models.MemberRole.member_id == member.id,
+            models.MemberRole.role_id == role.id,
+        )
+        .first()
+    )
+    if already:
+        return
+
+    db.add(models.MemberRole(member_id=member.id, role_id=role.id))
+    db.commit()
+
+    _announce(db, server, user_id, x_correlation_id)
+
+
+@router.delete("/{role_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_role(
+    server_id: uuid.UUID,
+    role_id: uuid.UUID,
+    user_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+):
+    """Le quita un rol a un miembro (CA2 de SCRUM-62).
+
+    Lo que le den sus otros roles se conserva solo: el permiso efectivo es el
+    OR de todos, así que quitar uno no toca lo que aporta el resto. Por eso el
+    evento lleva el bitmask recalculado y no una resta.
+
+    Idempotente igual que la asignación: quitar un rol que no tiene no falla.
+    """
+    server = _get_server_or_404(server_id, db)
+    role = _get_role_or_404(role_id, server_id, db)
+    member = _member_or_404(db, server_id, user_id)
+    _authorize_assignment(db, server, current_user, user_id, role)
+
+    assignment = (
+        db.query(models.MemberRole)
+        .filter(
+            models.MemberRole.member_id == member.id,
+            models.MemberRole.role_id == role.id,
+        )
+        .first()
+    )
+    if not assignment:
+        return
+
+    db.delete(assignment)
+    db.commit()
+
+    _announce(db, server, user_id, x_correlation_id)
+
+
 @router.get("/", response_model=list[RoleOut])
 def list_roles(
     server_id: uuid.UUID,

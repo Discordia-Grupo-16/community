@@ -1,0 +1,337 @@
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app import models, permissions
+
+
+@pytest.fixture
+def published(monkeypatch):
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        "app.routers.roles.publish",
+        lambda event_type, data, correlation_id="": events.append((event_type, data)),
+    )
+    monkeypatch.setattr("app.routers.servers.publish", lambda *a, **k: None)
+    return events
+
+
+def _server(client: TestClient, headers: dict) -> str:
+    res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
+    assert res.status_code == 201
+    return res.json()["id"]
+
+
+def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
+    res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
+    assert res.status_code == 201
+    return res.json()["id"]
+
+
+def _member(db: Session, server_id: str, user_id: uuid.UUID):
+    existing = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == uuid.UUID(server_id),
+            models.ServerMember.user_id == user_id,
+        )
+        .first()
+    )
+    if existing:
+        return existing
+    member = models.ServerMember(server_id=uuid.UUID(server_id), user_id=user_id)
+    db.add(member)
+    db.flush()
+    return member
+
+
+def _configure(db: Session, role_id: str, perms: int, position: int | None = None):
+    role = db.query(models.Role).filter(models.Role.id == uuid.UUID(role_id)).first()
+    role.permissions = perms
+    if position is not None:
+        role.position = position
+    db.flush()
+
+
+def _give(db: Session, server_id: str, user_id: uuid.UUID, role_id: str):
+    member = _member(db, server_id, user_id)
+    db.add(models.MemberRole(member_id=member.id, role_id=uuid.UUID(role_id)))
+    db.flush()
+
+
+def _url(server_id: str, role_id: str, user_id) -> str:
+    return f"/servers/{server_id}/roles/{role_id}/members/{user_id}"
+
+
+def _assignments(db: Session, server_id: str, user_id: uuid.UUID, role_id: str) -> int:
+    """Cuenta esta asignación puntual, no las filas de la tabla.
+
+    Los endpoints hacen commit, así que el rollback del conftest no limpia
+    entre tests y un contador global arrastra lo que dejaron los anteriores.
+    """
+    member = _member(db, server_id, user_id)
+    return (
+        db.query(models.MemberRole)
+        .filter(
+            models.MemberRole.member_id == member.id,
+            models.MemberRole.role_id == uuid.UUID(role_id),
+        )
+        .count()
+    )
+
+
+# --- CA 1: assigning a role ---
+
+
+def test_the_owner_can_assign_a_role(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+    _configure(db, role_id, permissions.SEND_MESSAGES)
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+
+    res = client.put(_url(server_id, role_id, target), headers=auth_headers)
+
+    assert res.status_code == 204
+    assert _assignments(db, server_id, target, role_id) == 1
+
+
+def test_assigning_announces_the_new_permissions(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+    _configure(db, role_id, permissions.SEND_MESSAGES)
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+
+    published.clear()
+    client.put(_url(server_id, role_id, target), headers=auth_headers)
+
+    assert len(published) == 1
+    _, data = published[0]
+    assert data["members"] == [
+        {"userId": str(target), "permissions": permissions.SEND_MESSAGES}
+    ]
+
+
+def test_assigning_twice_is_harmless(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    # The front can retry without thinking: repeating an assignment is not a
+    # client error.
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+
+    first = client.put(_url(server_id, role_id, target), headers=auth_headers)
+    second = client.put(_url(server_id, role_id, target), headers=auth_headers)
+
+    assert (first.status_code, second.status_code) == (204, 204)
+    assert _assignments(db, server_id, target, role_id) == 1
+
+
+def test_two_roles_add_up(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    server_id = _server(client, auth_headers)
+    reader = _role(client, auth_headers, server_id, "Reader")
+    writer = _role(client, auth_headers, server_id, "Writer")
+    _configure(db, reader, permissions.VIEW_CHANNEL)
+    _configure(db, writer, permissions.SEND_MESSAGES)
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+
+    client.put(_url(server_id, reader, target), headers=auth_headers)
+    published.clear()
+    client.put(_url(server_id, writer, target), headers=auth_headers)
+
+    _, data = published[0]
+    assert data["members"][0]["permissions"] == (
+        permissions.VIEW_CHANNEL | permissions.SEND_MESSAGES
+    )
+
+
+# --- CA 2: removing a role ---
+
+
+def test_removing_a_role_keeps_what_another_one_grants(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    # This is CA2 verbatim: losing a role must not take away what a different
+    # role still gives.
+    server_id = _server(client, auth_headers)
+    reader = _role(client, auth_headers, server_id, "Reader")
+    writer = _role(client, auth_headers, server_id, "Writer")
+    _configure(db, reader, permissions.VIEW_CHANNEL)
+    _configure(db, writer, permissions.VIEW_CHANNEL | permissions.SEND_MESSAGES)
+    target = uuid.uuid4()
+    _give(db, server_id, target, reader)
+    _give(db, server_id, target, writer)
+
+    published.clear()
+    res = client.delete(_url(server_id, writer, target), headers=auth_headers)
+
+    assert res.status_code == 204
+    _, data = published[0]
+    assert data["members"][0]["permissions"] == permissions.VIEW_CHANNEL
+
+
+def test_removing_the_last_role_leaves_nothing(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+    _configure(db, role_id, permissions.SEND_MESSAGES)
+    target = uuid.uuid4()
+    _give(db, server_id, target, role_id)
+
+    published.clear()
+    client.delete(_url(server_id, role_id, target), headers=auth_headers)
+
+    _, data = published[0]
+    assert data["members"][0]["permissions"] == permissions.NONE
+
+
+def test_removing_a_role_the_member_does_not_have_is_harmless(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+
+    published.clear()
+    res = client.delete(_url(server_id, role_id, target), headers=auth_headers)
+
+    assert res.status_code == 204
+    assert published == [], "nothing changed, so there is nothing to announce"
+
+
+# --- CA 3: without permission ---
+
+
+def test_a_plain_member_cannot_assign(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _server(client, owner)
+    role_id = _role(client, owner, server_id, "Writer")
+    _member(db, server_id, uuid.UUID(auth_headers["X-User-Id"]))
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+
+    res = client.put(_url(server_id, role_id, target), headers=auth_headers)
+
+    assert res.status_code == 403
+
+
+def test_manage_roles_is_enough_without_being_the_owner(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _server(client, owner)
+    manager = _role(client, owner, server_id, "Manager")
+    writer = _role(client, owner, server_id, "Writer")
+    _configure(db, manager, permissions.MANAGE_ROLES, position=5)
+    _configure(db, writer, permissions.SEND_MESSAGES, position=1)
+    _give(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+
+    res = client.put(_url(server_id, writer, target), headers=auth_headers)
+
+    assert res.status_code == 204
+
+
+# --- Hierarchy: no escalating on your own ---
+
+
+def test_cannot_assign_a_role_above_your_own(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    # Without this, anyone holding MANAGE_ROLES would just hand themselves
+    # ADMINISTRATOR. The acceptance criteria do not spell it out; the hierarchy
+    # rule of the ADR-0011 does.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _server(client, owner)
+    manager = _role(client, owner, server_id, "Manager")
+    boss = _role(client, owner, server_id, "Admin")
+    _configure(db, manager, permissions.MANAGE_ROLES, position=2)
+    _configure(db, boss, permissions.ADMINISTRATOR, position=9)
+    me = uuid.UUID(auth_headers["X-User-Id"])
+    _give(db, server_id, me, manager)
+
+    res = client.put(_url(server_id, boss, me), headers=auth_headers)
+
+    assert res.status_code == 403
+
+
+def test_cannot_touch_the_roles_of_someone_above_you(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _server(client, owner)
+    manager = _role(client, owner, server_id, "Manager")
+    boss = _role(client, owner, server_id, "Boss")
+    writer = _role(client, owner, server_id, "Writer")
+    _configure(db, manager, permissions.MANAGE_ROLES, position=5)
+    _configure(db, boss, permissions.NONE, position=9)
+    _configure(db, writer, permissions.SEND_MESSAGES, position=1)
+    _give(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
+    target = uuid.uuid4()
+    _give(db, server_id, target, boss)
+
+    res = client.put(_url(server_id, writer, target), headers=auth_headers)
+
+    assert res.status_code == 403
+
+
+def test_nobody_can_touch_the_owner_roles(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    owner_id = uuid.uuid4()
+    owner = {"X-User-Id": str(owner_id)}
+    server_id = _server(client, owner)
+    admin = _role(client, owner, server_id, "Admin")
+    writer = _role(client, owner, server_id, "Writer")
+    _configure(db, admin, permissions.ADMINISTRATOR, position=9)
+    _configure(db, writer, permissions.SEND_MESSAGES, position=1)
+    _give(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), admin)
+
+    res = client.put(_url(server_id, writer, owner_id), headers=auth_headers)
+
+    assert res.status_code == 403
+
+
+# --- Not found ---
+
+
+def test_assigning_to_someone_who_is_not_a_member(
+    client: TestClient, auth_headers: dict, published: list
+):
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+
+    res = client.put(_url(server_id, role_id, uuid.uuid4()), headers=auth_headers)
+
+    assert res.status_code == 404
+
+
+def test_assigning_a_role_from_another_server(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    mine = _server(client, auth_headers)
+    other = _server(client, auth_headers)
+    foreign = _role(client, auth_headers, other, "Writer")
+    target = uuid.uuid4()
+    _member(db, mine, target)
+
+    res = client.put(_url(mine, foreign, target), headers=auth_headers)
+
+    assert res.status_code == 404
