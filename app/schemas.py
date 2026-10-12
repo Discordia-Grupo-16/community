@@ -121,3 +121,18 @@ class MemberOut(BaseModel):
     joined_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ServerMemberOut(BaseModel):
+    """Un miembro tal como lo necesita una pantalla de roles.
+
+    No lleva `id`: el de la fila de `server_members` no le sirve a nadie de
+    afuera, porque los endpoints de asignación se dirigen por `user_id`.
+
+    Tampoco lleva nombre ni avatar: son de `identity`. Duplicarlos acá sería
+    guardar una copia que se desactualiza sola.
+    """
+
+    user_id: uuid.UUID
+    joined_at: datetime
+    roles: list[RoleOut] = []
