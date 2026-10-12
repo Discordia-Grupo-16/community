@@ -31,7 +31,7 @@ def _validate_icon(icon: UploadFile) -> None:
 
 
 def _visible(db: Session, server, current_user: uuid.UUID) -> ServerOut:
-    """Arma la respuesta ocultando los canales si falta VIEW_CHANNEL.
+    """Arma la respuesta para quien la pide: sus permisos y lo que puede ver.
 
     Se construye el modelo de salida antes de vaciar la lista: `channels` es
     una relación con `delete-orphan`, así que asignarle [] al objeto del ORM
@@ -39,9 +39,15 @@ def _visible(db: Session, server, current_user: uuid.UUID) -> ServerOut:
 
     Los permisos del CP2 son por servidor y no por canal (los por canal son
     SCRUM-66, optativa del CP3): o se ven todos o no se ve ninguno.
+
+    Se calculan una sola vez y se usan para las dos cosas: decirle al cliente
+    qué puede hacer y decidir si los canales viajan.
     """
+    effective = permissions.effective(db, server, current_user)
+
     out = ServerOut.model_validate(server)
-    if not permissions.member_has(db, server, current_user, permissions.VIEW_CHANNEL):
+    out.my_permissions = effective
+    if not permissions.has(effective, permissions.VIEW_CHANNEL):
         out.channels = []
     return out
 
@@ -132,7 +138,10 @@ def create_server(
         permissions.changed_event(db, server, [current_user]),
         x_correlation_id,
     )
-    return server
+    # Por el mismo camino que el resto: el creador es el owner, así que la
+    # respuesta ya le dice que puede todo y el cliente no tiene que deducirlo
+    # comparando `owner_id` con su propio id.
+    return _visible(db, server, current_user)
 
 
 @router.get("/", response_model=list[ServerOut])

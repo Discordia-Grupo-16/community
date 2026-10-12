@@ -47,6 +47,19 @@ class ServerOut(BaseModel):
     created_at: datetime
     channels: list[ChannelOut] = []
 
+    #: Permisos de **quien hace la request** en este servidor, ya resueltos.
+    #: Sin esto el cliente no tiene con qué decidir qué mostrar: calcularlos por
+    #: su cuenta le exigiría conocer los roles del miembro y rehacer el OR, que
+    #: es lo que el ADR-0011 deja solo en `community`. Lo completa el router,
+    #: que es quien sabe quién llama.
+    my_permissions: int = permissions.NONE
+
+    @computed_field
+    @property
+    def my_permission_names(self) -> list[str]:
+        """Los permisos propios por nombre, para no replicar la tabla de bits."""
+        return permissions.to_names(self.my_permissions)
+
     model_config = {"from_attributes": True}
 
 
