@@ -220,13 +220,13 @@ def can_assign_role(
 
 #: Lo que `community` publica cuando cambian los permisos de alguien. `chat` lo
 #: consume en su cola compartida y guarda el bitmask en su proyección.
-CHANGED_EVENT = "community.member.permissions_changed"
+CHANGED_EVENT = "community.member.permissions-changed"
 
 
 def changed_event(
     db: Session, server: models.Server, user_ids: list[uuid.UUID]
 ) -> dict:
-    """Arma el payload de `community.member.permissions_changed` (ADR-0011).
+    """Arma el payload de `community.member.permissions-changed` (ADR-0011).
 
     Va **un evento por cambio** con todos los miembros afectados, y no uno por
     miembro: editar un rol que tienen cincuenta personas publica un evento con
