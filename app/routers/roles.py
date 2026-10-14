@@ -106,6 +106,16 @@ def update_role_permissions(
 
     role = _get_role_or_404(role_id, server_id, db)
 
+    # La jerarquía, por la misma razón que al asignar: sin esto, cualquiera con
+    # MANAGE_ROLES se agrega ADMINISTRATOR a su propio rol y escala solo. Pide
+    # estar estrictamente por encima, así que nadie edita su propio rol más
+    # alto. El owner no pasa por acá.
+    if not permissions.can_assign_role(db, server, current_user, role):
+        raise HTTPException(
+            status_code=403,
+            detail="No podés editar un rol que está en tu misma posición o por encima",
+        )
+
     try:
         new_permissions = permissions.from_names(payload.permissions)
     except ValueError as exc:

@@ -159,12 +159,18 @@ def test_an_unknown_permission_is_rejected(
 def test_an_admin_cannot_drop_administrator_from_their_own_role(
     client: TestClient, auth_headers: dict, published: list, db: Session
 ):
+    # El rol con ADMINISTRATOR va abajo y el editor tiene además uno más alto
+    # que no lo concede: así la jerarquía deja pasar la edición y lo que corta
+    # es el CA2. Editar el rol más alto de uno mismo ya lo impide la jerarquía.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
     role_id = _create_role(client, owner, server_id, "Admin")
+    higher = _create_role(client, owner, server_id, "Manager")
     _grant(db, role_id, permissions.ADMINISTRATOR)
+    _grant(db, higher, permissions.MANAGE_ROLES)
     admin = uuid.UUID(auth_headers["X-User-Id"])
     _join(db, server_id, admin, role_id)
+    _join(db, server_id, admin, higher)
 
     res = client.patch(
         f"/servers/{server_id}/roles/{role_id}",
@@ -205,10 +211,12 @@ def test_dropping_administrator_is_allowed_when_another_role_still_grants_it(
 def test_an_admin_can_drop_administrator_from_a_role_they_do_not_hold(
     client: TestClient, auth_headers: dict, published: list, db: Session
 ):
+    # `other` se crea primero para que quede por debajo: la jerarquía pide
+    # estar estrictamente por encima del rol que se edita.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    mine = _create_role(client, owner, server_id, "Admin")
     other = _create_role(client, owner, server_id, "Other Admin")
+    mine = _create_role(client, owner, server_id, "Admin")
     _grant(db, mine, permissions.ADMINISTRATOR)
     _grant(db, other, permissions.ADMINISTRATOR)
     _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), mine)
@@ -280,8 +288,10 @@ def test_manage_roles_is_enough_without_being_the_owner(
 ):
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    manager = _create_role(client, owner, server_id, "Manager")
+    # El target primero, así queda por debajo: la jerarquía pide estar
+    # estrictamente por encima del rol que se edita.
     target = _create_role(client, owner, server_id, "Writer")
+    manager = _create_role(client, owner, server_id, "Manager")
     _grant(db, manager, permissions.MANAGE_ROLES)
     _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
 
@@ -292,6 +302,48 @@ def test_manage_roles_is_enough_without_being_the_owner(
     )
 
     assert res.status_code == 200
+
+
+def test_manage_roles_cannot_edit_a_role_above_their_own(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _create_server(client, owner)
+    manager = _create_role(client, owner, server_id, "Manager")
+    higher = _create_role(client, owner, server_id, "Admin")
+    _grant(db, manager, permissions.MANAGE_ROLES)
+    _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
+
+    res = client.patch(
+        f"/servers/{server_id}/roles/{higher}",
+        json={"permissions": ["ADMINISTRATOR"]},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 403
+
+
+def test_manage_roles_cannot_escalate_by_editing_their_own_role(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    # El agujero que esta regla cierra: con MANAGE_ROLES y sin jerarquía,
+    # editarse el propio rol para agregarse ADMINISTRATOR es una escalada en un
+    # solo request.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _create_server(client, owner)
+    manager = _create_role(client, owner, server_id, "Manager")
+    _grant(db, manager, permissions.MANAGE_ROLES)
+    _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
+
+    res = client.patch(
+        f"/servers/{server_id}/roles/{manager}",
+        json={"permissions": ["MANAGE_ROLES", "ADMINISTRATOR"]},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 403
+    role = db.query(models.Role).filter(models.Role.id == uuid.UUID(manager)).first()
+    assert not permissions.has(role.permissions, permissions.ADMINISTRATOR)
 
 
 # --- Not found ---
