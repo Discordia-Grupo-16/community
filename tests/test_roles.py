@@ -2,6 +2,8 @@ import uuid
 
 from fastapi.testclient import TestClient
 
+from app import permissions
+
 
 def _create_server(client: TestClient, headers: dict, name: str = "Test Server") -> str:
     res = client.post("/servers/", data={"name": name}, headers=headers)
@@ -29,7 +31,9 @@ def test_create_role_position_is_last(client: TestClient, auth_headers: dict):
     client.post(f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers)
     res = client.post(f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers)
     assert res.status_code == 201
-    assert res.json()["position"] == 1
+    # El rol por defecto del servidor ocupa la posición 0 (SCRUM-63), así que
+    # el primero que se crea a mano queda en 1 y este en 2.
+    assert res.json()["position"] == 2
 
 
 def test_create_role_empty_name(client: TestClient, auth_headers: dict):
@@ -76,4 +80,6 @@ def test_list_roles(client: TestClient, auth_headers: dict):
     res = client.get(f"/servers/{server_id}/roles/", headers=auth_headers)
     assert res.status_code == 200
     names = [r["name"] for r in res.json()]
-    assert names == ["First", "Second"]
+    # `everyone` primero: es el rol por defecto del servidor y va en la
+    # posición más baja (SCRUM-63).
+    assert names == [permissions.DEFAULT_ROLE_NAME, "First", "Second"]

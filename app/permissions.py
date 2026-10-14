@@ -216,6 +216,37 @@ def can_assign_role(
     return highest_position(db, server, actor_id) > (role.position or 0)
 
 
+# --- Rol por defecto (SCRUM-63) --------------------------------------------
+
+#: Nombre del rol que se crea con el servidor y que reciben los que se unen.
+#: Se llama así porque lo tiene todo el mundo, incluido el owner: si el owner
+#: no lo tuviera, el nombre sería mentira.
+DEFAULT_ROLE_NAME = "everyone"
+
+#: Permisos con los que nace ese rol. Ver y escribir, porque un miembro nuevo
+#: que puede leer y no hablar no es un default razonable en una app de chat, y
+#: porque la historia pide un acceso base "sin intervención manual": cualquier
+#: cosa menos que esto obliga al dueño a asignar un rol a cada persona que
+#: entra. El dueño puede editarlo después como cualquier otro rol (SCRUM-61).
+#:
+#: CONNECT queda afuera a propósito: la voz es SCRUM-51 y todavía no existe.
+DEFAULT_ROLE_PERMISSIONS = VIEW_CHANNEL | SEND_MESSAGES
+
+
+def default_role(db: Session, server_id: uuid.UUID) -> models.Role | None:
+    """El rol por defecto del servidor, o None si no tiene ninguno.
+
+    Devolver None es un estado válido: el CA1 de SCRUM-63 está escrito como
+    "dado que un servidor tiene configurado un rol por defecto", así que un
+    servidor sin ninguno simplemente no asigna nada al entrar.
+    """
+    return (
+        db.query(models.Role)
+        .filter(models.Role.server_id == server_id, models.Role.is_default.is_(True))
+        .first()
+    )
+
+
 # --- Evento ----------------------------------------------------------------
 
 #: Lo que `community` publica cuando cambian los permisos de alguien. `chat` lo

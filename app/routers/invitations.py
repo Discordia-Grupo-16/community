@@ -158,6 +158,14 @@ def join_server(
     member = models.ServerMember(server_id=invitation.server_id, user_id=current_user)
     db.add(member)
 
+    # CA1 de SCRUM-63: el rol por defecto se asigna al entrar. Antes del
+    # commit, para que el evento de permisos de más abajo ya lleve el bitmask
+    # que le corresponde y no un cero que se corrige en el evento siguiente.
+    default = permissions.default_role(db, invitation.server_id)
+    if default is not None:
+        db.flush()
+        db.add(models.MemberRole(member_id=member.id, role_id=default.id))
+
     invitation.uses += 1
     db.commit()
     db.refresh(member)

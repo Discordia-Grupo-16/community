@@ -142,8 +142,12 @@ def test_joining_by_invitation_publishes_the_new_member_permissions(
 
     events = _of_type(published, permissions.CHANGED_EVENT)
     assert len(events) == 1
-    # No default role yet (SCRUM-63), so they arrive with nothing. Publishing it
-    # anyway is the point: not having a bitmask is not the same as having zero.
+    # Llega con los permisos del rol por defecto, que se le asignó al entrar
+    # (CA1 de SCRUM-63). El evento sale después de la membresía, así que el
+    # bitmask ya es el definitivo y no un cero que se corrige después.
     assert events[0]["members"] == [
-        {"userId": newcomer["X-User-Id"], "permissions": permissions.NONE}
+        {
+            "userId": newcomer["X-User-Id"],
+            "permissions": permissions.DEFAULT_ROLE_PERMISSIONS,
+        }
     ]

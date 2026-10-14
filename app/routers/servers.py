@@ -98,6 +98,26 @@ def create_server(
     db.flush()  # genera IDs de canales antes del commit
     general_id, voz_id = general.id, voz.id
 
+    # CA1 de SCRUM-63: el servidor nace con un rol por defecto, así que
+    # cualquiera que entre tiene acceso base sin que nadie le asigne nada. Sin
+    # esto, un miembro nuevo no ve ningún canal ni puede escribir hasta que el
+    # dueño cree un rol, le dé permisos y lo marque.
+    #
+    # Va en la posición 0, la más baja: los roles que se creen después quedan
+    # por encima, que es lo que la jerarquía espera del rol de todos.
+    everyone = models.Role(
+        server_id=server.id,
+        name=permissions.DEFAULT_ROLE_NAME,
+        permissions=permissions.DEFAULT_ROLE_PERMISSIONS,
+        position=0,
+        is_default=True,
+    )
+    db.add(everyone)
+    db.flush()
+    # También al creador: el owner tiene todos los permisos sin depender de
+    # ningún rol, pero si no lo tuviera el nombre del rol sería mentira.
+    db.add(models.MemberRole(member_id=member.id, role_id=everyone.id))
+
     db.commit()
     db.refresh(server)
     publish(
