@@ -281,6 +281,54 @@ def remove_role(
     _announce(db, server, user_id, x_correlation_id)
 
 
+@router.put("/{role_id}/default", status_code=status.HTTP_204_NO_CONTENT)
+def set_default_role(
+    server_id: uuid.UUID,
+    role_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    """Marca el rol como el que reciben los nuevos miembros (SCRUM-63).
+
+    Es exclusivo: marcar uno desmarca el anterior en la misma transacción, así
+    que un servidor nunca tiene dos roles por defecto ni se queda sin ninguno.
+    Eso cubre el CA2 —"no se lo permite hasta que se configure otro rol por
+    defecto en su lugar"— por construcción: no hay forma de desmarcar, solo de
+    reemplazar. El CA2 completo necesita el endpoint de eliminar un rol, que es
+    una historia optativa y todavía no existe.
+
+    Pide la jerarquía además de MANAGE_ROLES: marcar como defecto un rol por
+    encima suyo sería darle ese rol a todo el que entre, que es la misma
+    escalada que `can_assign_role` impide al asignarlo a mano.
+
+    No publica nada al bus: cambiar el defecto no altera los permisos de nadie
+    que ya sea miembro, solo los de quien entre después.
+
+    Idempotente: marcar el que ya es defecto responde igual.
+    """
+    server = _get_server_or_404(server_id, db)
+    _require_manage_roles(db, server, current_user)
+    role = _get_role_or_404(role_id, server_id, db)
+
+    if not permissions.can_assign_role(db, server, current_user, role):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "No podés marcar como rol por defecto uno que está en tu misma "
+                "posición o por encima"
+            ),
+        )
+
+    current = permissions.default_role(db, server_id)
+    if current is not None and current.id == role.id:
+        return
+
+    if current is not None:
+        current.is_default = False
+    role.is_default = True
+    db.commit()
+
+
 @router.get("/", response_model=list[RoleOut])
 def list_roles(
     server_id: uuid.UUID,
