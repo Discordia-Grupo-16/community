@@ -116,6 +116,80 @@ def test_list_my_servers(client: TestClient, auth_headers: dict):
 
 
 # ──────────────────────────────────────────────
+# Servidores en común (SCRUM-26, CA 1)
+# ──────────────────────────────────────────────
+
+
+def _join(db, server_id: str, user_id: uuid.UUID):
+    from app import models as m
+
+    db.add(m.ServerMember(server_id=uuid.UUID(server_id), user_id=user_id))
+    db.commit()
+
+
+def test_list_servers_with_user_returns_only_shared(client: TestClient, auth_headers: dict, db):
+    other_id = uuid.uuid4()
+    shared = client.post("/servers/", data=_form("Shared"), headers=auth_headers).json()["id"]
+    client.post("/servers/", data=_form("Only Mine"), headers=auth_headers)
+    _join(db, shared, other_id)
+
+    res = client.get("/servers/", params={"withUser": str(other_id)}, headers=auth_headers)
+
+    assert res.status_code == 200
+    assert [s["id"] for s in res.json()] == [shared]
+
+
+def test_list_servers_with_user_ignores_servers_of_other_user_only(
+    client: TestClient, auth_headers: dict, db
+):
+    other_id = uuid.uuid4()
+    other_headers = {"X-User-Id": str(other_id)}
+    client.post("/servers/", data=_form("Theirs"), headers=other_headers)
+    client.post("/servers/", data=_form("Mine"), headers=auth_headers)
+
+    res = client.get("/servers/", params={"withUser": str(other_id)}, headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_list_servers_with_unknown_user_returns_empty_list(client: TestClient, auth_headers: dict):
+    client.post("/servers/", data=_form("Any"), headers=auth_headers)
+
+    res = client.get("/servers/", params={"withUser": str(uuid.uuid4())}, headers=auth_headers)
+
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_list_servers_with_self_returns_all_my_servers(client: TestClient, auth_headers: dict):
+    me = auth_headers["X-User-Id"]
+    created = client.post("/servers/", data=_form("Self"), headers=auth_headers).json()["id"]
+
+    res = client.get("/servers/", params={"withUser": me}, headers=auth_headers)
+
+    assert res.status_code == 200
+    assert created in [s["id"] for s in res.json()]
+
+
+def test_list_servers_with_invalid_user_id_is_422(client: TestClient, auth_headers: dict):
+    res = client.get("/servers/", params={"withUser": "no-es-un-uuid"}, headers=auth_headers)
+    assert res.status_code == 422
+
+
+def test_list_servers_without_filter_is_unchanged(client: TestClient, auth_headers: dict, db):
+    other_id = uuid.uuid4()
+    shared = client.post("/servers/", data=_form("Shared 2"), headers=auth_headers).json()["id"]
+    solo = client.post("/servers/", data=_form("Solo"), headers=auth_headers).json()["id"]
+    _join(db, shared, other_id)
+
+    res = client.get("/servers/", headers=auth_headers)
+
+    ids = [s["id"] for s in res.json()]
+    assert shared in ids and solo in ids
+
+
+# ──────────────────────────────────────────────
 # Abandonar servidor
 # ──────────────────────────────────────────────
 
