@@ -376,6 +376,11 @@ def set_default_role(
 
     if current is not None:
         current.is_default = False
+        # El flush va acá y no al final: SQLAlchemy manda los dos UPDATE en un
+        # lote y pone el TRUE antes del FALSE, así que por un instante habría
+        # dos roles por defecto y el índice único parcial lo rechaza. Primero
+        # se desmarca, después se marca.
+        db.flush()
     role.is_default = True
     db.commit()
 
