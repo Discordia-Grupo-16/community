@@ -104,9 +104,7 @@ def test_deleting_a_channel_needs_manage_channels(
     channel_id = _channel_id(client, owner, server_id)
     _member_with(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), permissions.VIEW_CHANNEL)
 
-    res = client.delete(
-        f"/servers/{server_id}/channels/{channel_id}", headers=auth_headers
-    )
+    res = client.delete(f"/servers/{server_id}/channels/{channel_id}", headers=auth_headers)
 
     assert res.status_code == 403
 
@@ -133,9 +131,7 @@ def test_creating_a_role_needs_manage_roles(
     server_id = _server(client, owner)
     _member_with(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), permissions.VIEW_CHANNEL)
 
-    res = client.post(
-        f"/servers/{server_id}/roles/", data={"name": "Nuevo"}, headers=auth_headers
-    )
+    res = client.post(f"/servers/{server_id}/roles/", data={"name": "Nuevo"}, headers=auth_headers)
 
     assert res.status_code == 403
 
@@ -146,9 +142,7 @@ def test_manage_roles_is_enough_to_create_a_role(
     server_id = _server(client, owner)
     _member_with(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), permissions.MANAGE_ROLES)
 
-    res = client.post(
-        f"/servers/{server_id}/roles/", data={"name": "Nuevo"}, headers=auth_headers
-    )
+    res = client.post(f"/servers/{server_id}/roles/", data={"name": "Nuevo"}, headers=auth_headers)
 
     assert res.status_code == 201
 
@@ -219,9 +213,7 @@ def test_the_server_list_hides_the_channels_too(
     assert mine and mine[0]["channels"] == []
 
 
-def test_the_owner_always_sees_the_channels(
-    client: TestClient, owner: dict, db: Session
-):
+def test_the_owner_always_sees_the_channels(client: TestClient, owner: dict, db: Session):
     # The owner holds every bit without any role, so nothing has to be granted.
     server_id = _server(client, owner)
 

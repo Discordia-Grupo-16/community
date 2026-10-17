@@ -114,9 +114,7 @@ def test_assigning_announces_the_new_permissions(
 
     assert len(published) == 1
     _, data = published[0]
-    assert data["members"] == [
-        {"userId": str(target), "permissions": permissions.SEND_MESSAGES}
-    ]
+    assert data["members"] == [{"userId": str(target), "permissions": permissions.SEND_MESSAGES}]
 
 
 def test_assigning_twice_is_harmless(
@@ -136,9 +134,7 @@ def test_assigning_twice_is_harmless(
     assert _assignments(db, server_id, target, role_id) == 1
 
 
-def test_two_roles_add_up(
-    client: TestClient, auth_headers: dict, published: list, db: Session
-):
+def test_two_roles_add_up(client: TestClient, auth_headers: dict, published: list, db: Session):
     server_id = _server(client, auth_headers)
     reader = _role(client, auth_headers, server_id, "Reader")
     writer = _role(client, auth_headers, server_id, "Writer")

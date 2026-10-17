@@ -90,9 +90,7 @@ def test_the_default_role_can_see_and_write(client: TestClient, auth_headers: di
     assert sorted(roles[0]["permission_names"]) == ["SEND_MESSAGES", "VIEW_CHANNEL"]
 
 
-def test_the_creator_also_has_the_default_role(
-    client: TestClient, auth_headers: dict, db: Session
-):
+def test_the_creator_also_has_the_default_role(client: TestClient, auth_headers: dict, db: Session):
     # Si el owner no lo tuviera, el nombre del rol sería mentira. No le cambia
     # nada: tiene todos los permisos sin depender de ningún rol.
     server_id = _server(client, auth_headers)
@@ -121,9 +119,7 @@ def test_joining_by_invitation_assigns_the_default_role(
     ]
 
 
-def test_a_newcomer_can_see_the_channels_right_away(
-    client: TestClient, auth_headers: dict
-):
+def test_a_newcomer_can_see_the_channels_right_away(client: TestClient, auth_headers: dict):
     # Es el agujero que esta historia cierra: sin rol por defecto, quien entra
     # no tiene VIEW_CHANNEL y la respuesta le llega sin canales.
     server_id = _server(client, auth_headers)
@@ -179,9 +175,7 @@ def test_marking_the_role_that_is_already_default_is_idempotent(
     server_id = _server(client, auth_headers)
     everyone = permissions.default_role(db, uuid.UUID(server_id))
 
-    res = client.put(
-        f"/servers/{server_id}/roles/{everyone.id}/default", headers=auth_headers
-    )
+    res = client.put(f"/servers/{server_id}/roles/{everyone.id}/default", headers=auth_headers)
 
     assert res.status_code == 204
     defaults = [r["name"] for r in _roles(client, auth_headers, server_id) if r["is_default"]]
@@ -203,9 +197,7 @@ def test_the_new_default_is_the_one_that_a_newcomer_receives(
     assert [r["name"] for r in by_user[newcomer["X-User-Id"]]["roles"]] == ["Miembro"]
 
 
-def test_a_member_without_manage_roles_cannot_change_the_default(
-    client: TestClient, db: Session
-):
+def test_a_member_without_manage_roles_cannot_change_the_default(client: TestClient, db: Session):
     owner = {"X-User-Id": str(OWNER)}
     server_id = _server(client, owner)
     nuevo = _role(client, owner, server_id, "Miembro")
@@ -240,9 +232,7 @@ def test_cannot_mark_as_default_a_role_above_your_own(client: TestClient, db: Se
 def test_an_unknown_role_is_not_found(client: TestClient, auth_headers: dict):
     server_id = _server(client, auth_headers)
 
-    res = client.put(
-        f"/servers/{server_id}/roles/{uuid.uuid4()}/default", headers=auth_headers
-    )
+    res = client.put(f"/servers/{server_id}/roles/{uuid.uuid4()}/default", headers=auth_headers)
 
     assert res.status_code == 404
 

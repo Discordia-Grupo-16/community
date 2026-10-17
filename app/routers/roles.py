@@ -125,9 +125,7 @@ def update_role_permissions(
     # el servidor quede sin nadie que pueda administrarlo. Se mira el resultado
     # efectivo y no solo este rol: si otro rol suyo le sigue dando
     # ADMINISTRATOR, el cambio es inofensivo y se permite.
-    if permissions.has(
-        permissions.effective(db, server, current_user), permissions.ADMINISTRATOR
-    ):
+    if permissions.has(permissions.effective(db, server, current_user), permissions.ADMINISTRATOR):
         resulting = permissions.effective_if_role_changes(
             db, server, current_user, role.id, new_permissions
         )

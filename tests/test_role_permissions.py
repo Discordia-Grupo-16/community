@@ -138,9 +138,7 @@ def test_permissions_can_be_cleared(client: TestClient, auth_headers: dict, publ
     assert res.json()["permissions"] == permissions.NONE
 
 
-def test_an_unknown_permission_is_rejected(
-    client: TestClient, auth_headers: dict, published: list
-):
+def test_an_unknown_permission_is_rejected(client: TestClient, auth_headers: dict, published: list):
     server_id = _create_server(client, auth_headers)
     role_id = _create_role(client, auth_headers, server_id, "Writer")
 

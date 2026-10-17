@@ -116,9 +116,7 @@ def effective(db: Session, server: models.Server, user_id: uuid.UUID) -> int:
     return permissions
 
 
-def member_has(
-    db: Session, server: models.Server, user_id: uuid.UUID, required: int
-) -> bool:
+def member_has(db: Session, server: models.Server, user_id: uuid.UUID, required: int) -> bool:
     """Atajo de `has(effective(...), required)`, que es el chequeo de siempre."""
     return has(effective(db, server, user_id), required)
 
@@ -193,9 +191,7 @@ def can_act_on(
     if server.owner_id == actor_id:
         return True
 
-    return highest_position(db, server, actor_id) > highest_position(
-        db, server, target_id
-    )
+    return highest_position(db, server, actor_id) > highest_position(db, server, target_id)
 
 
 def can_assign_role(
@@ -254,9 +250,7 @@ def default_role(db: Session, server_id: uuid.UUID) -> models.Role | None:
 CHANGED_EVENT = "community.member.permissions-changed"
 
 
-def changed_event(
-    db: Session, server: models.Server, user_ids: list[uuid.UUID]
-) -> dict:
+def changed_event(db: Session, server: models.Server, user_ids: list[uuid.UUID]) -> dict:
     """Arma el payload de `community.member.permissions-changed` (ADR-0011).
 
     Va **un evento por cambio** con todos los miembros afectados, y no uno por
@@ -281,9 +275,7 @@ def changed_event(
 # --- Consultas internas ----------------------------------------------------
 
 
-def _member(
-    db: Session, server_id: uuid.UUID, user_id: uuid.UUID
-) -> models.ServerMember | None:
+def _member(db: Session, server_id: uuid.UUID, user_id: uuid.UUID) -> models.ServerMember | None:
     return (
         db.query(models.ServerMember)
         .filter(

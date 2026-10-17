@@ -155,9 +155,7 @@ def test_simulating_a_change_on_a_role_the_user_holds(db: Session):
 
     # Dropping ADMINISTRATOR from their only role leaves them with just the bit
     # asked for: this is what makes the CA2 check refuse the edit.
-    got = permissions.effective_if_role_changes(
-        db, server, user, role.id, permissions.VIEW_CHANNEL
-    )
+    got = permissions.effective_if_role_changes(db, server, user, role.id, permissions.VIEW_CHANNEL)
     assert got == permissions.VIEW_CHANNEL
 
 
@@ -185,9 +183,7 @@ def test_simulating_a_change_for_a_non_member(db: Session):
     server = _server(db, uuid.uuid4())
     role = _role(db, server, "Admin", permissions.ADMINISTRATOR)
 
-    got = permissions.effective_if_role_changes(
-        db, server, uuid.uuid4(), role.id, permissions.ALL
-    )
+    got = permissions.effective_if_role_changes(db, server, uuid.uuid4(), role.id, permissions.ALL)
     assert got == permissions.NONE, "a role grants nothing to someone who is not a member"
 
 
@@ -219,7 +215,9 @@ def test_a_lower_role_cannot_act_on_a_higher_one(db: Session):
     server = _server(db, uuid.uuid4())
     actor, target = uuid.uuid4(), uuid.uuid4()
     _assign(db, _member(db, server, actor), _role(db, server, "Low", permissions.NONE, position=1))
-    _assign(db, _member(db, server, target), _role(db, server, "High", permissions.NONE, position=9))
+    _assign(
+        db, _member(db, server, target), _role(db, server, "High", permissions.NONE, position=9)
+    )
 
     assert not permissions.can_act_on(db, server, actor, target)
 
@@ -227,7 +225,9 @@ def test_a_lower_role_cannot_act_on_a_higher_one(db: Session):
 def test_the_owner_can_act_on_anyone(db: Session):
     server = _server(db, uuid.uuid4())
     target = uuid.uuid4()
-    _assign(db, _member(db, server, target), _role(db, server, "High", permissions.NONE, position=99))
+    _assign(
+        db, _member(db, server, target), _role(db, server, "High", permissions.NONE, position=99)
+    )
 
     assert permissions.can_act_on(db, server, server.owner_id, target)
 
@@ -237,7 +237,11 @@ def test_nobody_can_act_on_the_owner(db: Session):
     # never left without an owner.
     server = _server(db, uuid.uuid4())
     actor = uuid.uuid4()
-    _assign(db, _member(db, server, actor), _role(db, server, "Admin", permissions.ADMINISTRATOR, position=50))
+    _assign(
+        db,
+        _member(db, server, actor),
+        _role(db, server, "Admin", permissions.ADMINISTRATOR, position=50),
+    )
 
     assert not permissions.can_act_on(db, server, actor, server.owner_id)
 

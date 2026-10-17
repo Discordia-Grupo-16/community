@@ -47,9 +47,7 @@ def test_the_owner_gets_every_permission(client: TestClient, owner: dict):
     assert "ADMINISTRATOR" in body["my_permission_names"]
 
 
-def test_creating_a_server_already_answers_with_the_permissions(
-    client: TestClient, owner: dict
-):
+def test_creating_a_server_already_answers_with_the_permissions(client: TestClient, owner: dict):
     # So the client does not have to deduce it by comparing owner_id with its
     # own id, which is the check this field exists to replace.
     res = client.post("/servers/", data={"name": "Test Server"}, headers=owner)
