@@ -223,6 +223,34 @@ def test_leave_server_removes_membership(client: TestClient, auth_headers: dict,
     assert still_member is None
 
 
+def test_leave_server_announces_the_reason(client: TestClient, auth_headers: dict, db, monkeypatch):
+    # El `reason` distingue irse por voluntad propia de que te saquen, y es lo
+    # que `chat` necesita para no tener que preguntar por qué perdió el acceso.
+    import uuid as uuid_mod
+
+    from app import models as m
+
+    events: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        "app.moderation.publish",
+        lambda event_type, data, correlation_id="": events.append((event_type, data)),
+    )
+    res = client.post("/servers/", data=_form("Reason Test"), headers=auth_headers)
+    server_id = res.json()["id"]
+    other_id = uuid_mod.uuid4()
+    db.add(m.ServerMember(server_id=uuid_mod.UUID(server_id), user_id=other_id))
+    db.commit()
+
+    client.delete(f"/servers/{server_id}/members/me", headers={"X-User-Id": str(other_id)})
+
+    assert events == [
+        (
+            "community.member.left",
+            {"serverId": server_id, "userId": str(other_id), "reason": "left"},
+        )
+    ]
+
+
 # --- CA 2: Owner no puede abandonar ---
 
 

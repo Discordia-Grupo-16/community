@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models, permissions
+from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.rabbitmq import publish
@@ -259,8 +259,10 @@ def leave_server(
 
     db.delete(member)
     db.commit()
-    publish(
-        "community.member.left",
-        {"serverId": str(server_id), "userId": str(current_user)},
-        x_correlation_id,
+    # Con `reason`, que el contrato del evento declara desde el CP1 y el código
+    # no mandaba. Los tres valores posibles son `left`, `kicked` y `banned`
+    # (D3): el baneo y la expulsión reutilizan este evento en vez de publicar
+    # uno nuevo.
+    moderation.announce_member_left(
+        server_id, current_user, moderation.REASON_LEFT, x_correlation_id
     )
