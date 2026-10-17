@@ -83,3 +83,26 @@ def test_list_roles(client: TestClient, auth_headers: dict):
     # `everyone` primero: es el rol por defecto del servidor y va en la
     # posición más baja (SCRUM-63).
     assert names == [permissions.DEFAULT_ROLE_NAME, "First", "Second"]
+
+
+# --- Listar roles pide ser miembro (review de docs#31 / community#16) ---
+
+
+def test_list_roles_requires_membership(client: TestClient, auth_headers: dict):
+    # Los bitmasks dicen qué puede hacer cada rol: no son dato público para
+    # cualquier autenticado que conozca el UUID de un servidor.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _create_server(client, owner)
+
+    res = client.get(f"/servers/{server_id}/roles/", headers=auth_headers)
+
+    assert res.status_code == 403
+    assert res.json()["detail"] == "No sos miembro de este servidor"
+
+
+def test_list_roles_of_a_server_that_does_not_exist_is_404(client: TestClient, auth_headers: dict):
+    # El 404 va antes que el 403: no existir no es un dato que haya que
+    # proteger, y si no un servidor inexistente diría "no sos miembro".
+    res = client.get(f"/servers/{uuid.uuid4()}/roles/", headers=auth_headers)
+
+    assert res.status_code == 404

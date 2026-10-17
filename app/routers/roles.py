@@ -40,6 +40,26 @@ def _members_with_role(db: Session, role_id: uuid.UUID) -> list[uuid.UUID]:
     return [row[0] for row in rows]
 
 
+def _require_member(db: Session, server_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """Corta con 403 si el usuario no es miembro del servidor.
+
+    Mismo mensaje que `GET /members/`: ver los roles de un servidor y ver sus
+    miembros son la misma clase de pregunta, y los bitmasks dicen qué puede
+    hacer cada rol, así que no son dato público para cualquier autenticado que
+    conozca un UUID.
+    """
+    member = (
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server_id,
+            models.ServerMember.user_id == user_id,
+        )
+        .first()
+    )
+    if member is None:
+        raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
+
+
 def _require_manage_roles(db: Session, server, current_user: uuid.UUID):
     """Crear y editar roles pide MANAGE_ROLES (ADR-0011)."""
     require_permission(
@@ -176,13 +196,15 @@ def _authorize_assignment(
     target: uuid.UUID,
     role: models.Role,
 ) -> None:
-    """Chequea las tres condiciones de dar o quitar un rol.
+    """Chequea las dos condiciones de jerarquía de dar o quitar un rol.
 
-    Separadas a propósito: cada una devuelve su propio mensaje, porque "no
-    tenés el permiso" y "el rol está por encima tuyo" se arreglan de formas
-    distintas.
+    Separadas a propósito: cada una devuelve su propio mensaje, porque "el rol
+    está por encima tuyo" y "el miembro está por encima tuyo" se arreglan de
+    formas distintas.
+
+    MANAGE_ROLES lo chequea el llamador antes de resolver el rol y el miembro,
+    para no filtrarle a quien no tiene permiso qué roles y qué miembros existen.
     """
-    _require_manage_roles(db, server, actor)
     if not permissions.can_assign_role(db, server, actor, role):
         raise HTTPException(
             status_code=403,
@@ -219,6 +241,10 @@ def assign_role(
     front puede reintentar sin pensarlo.
     """
     server = _get_server_or_404(server_id, db)
+    # El permiso antes que los 404, igual que en el PATCH y en PUT /default:
+    # si no, alguien sin permiso puede distinguir qué roles y qué miembros
+    # existen por el código de respuesta.
+    _require_manage_roles(db, server, current_user)
     role = _get_role_or_404(role_id, server_id, db)
     member = _member_or_404(db, server_id, user_id)
     _authorize_assignment(db, server, current_user, user_id, role)
@@ -258,6 +284,10 @@ def remove_role(
     Idempotente igual que la asignación: quitar un rol que no tiene no falla.
     """
     server = _get_server_or_404(server_id, db)
+    # El permiso antes que los 404, igual que en el PATCH y en PUT /default:
+    # si no, alguien sin permiso puede distinguir qué roles y qué miembros
+    # existen por el código de respuesta.
+    _require_manage_roles(db, server, current_user)
     role = _get_role_or_404(role_id, server_id, db)
     member = _member_or_404(db, server_id, user_id)
     _authorize_assignment(db, server, current_user, user_id, role)
@@ -334,6 +364,7 @@ def list_roles(
     current_user: uuid.UUID = Depends(get_current_user),
 ):
     _get_server_or_404(server_id, db)
+    _require_member(db, server_id, current_user)
     return (
         db.query(models.Role)
         .filter(models.Role.server_id == server_id)
