@@ -363,3 +363,108 @@ def test_editing_a_role_of_another_server_is_not_found(
     )
 
     assert res.status_code == 404
+
+
+# --- Conceder ADMINISTRATOR sin tenerlo (review de community#16) ---
+
+
+def test_manage_roles_cannot_grant_administrator_without_having_it(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    # La jerarquía impide escalarse a uno mismo, pero no impedía fabricar un
+    # administrador: editar un rol de menor posición para darle ADMINISTRATOR y
+    # asignárselo a alguien por debajo.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _create_server(client, owner)
+    target = _create_role(client, owner, server_id, "Writer")
+    manager = _create_role(client, owner, server_id, "Manager")
+    _grant(db, manager, permissions.MANAGE_ROLES)
+    _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
+
+    res = client.patch(
+        f"/servers/{server_id}/roles/{target}",
+        json={"permissions": ["ADMINISTRATOR"]},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 403
+    assert "ADMINISTRATOR" in res.json()["detail"]
+    role = db.query(models.Role).filter(models.Role.id == uuid.UUID(target)).first()
+    assert not permissions.has(role.permissions, permissions.ADMINISTRATOR)
+
+
+def test_an_admin_can_grant_administrator(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _create_server(client, owner)
+    target = _create_role(client, owner, server_id, "Writer")
+    admin = _create_role(client, owner, server_id, "Admin")
+    _grant(db, admin, permissions.ADMINISTRATOR)
+    _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), admin)
+
+    res = client.patch(
+        f"/servers/{server_id}/roles/{target}",
+        json={"permissions": ["ADMINISTRATOR"]},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 200
+
+
+def test_the_owner_can_grant_administrator(client: TestClient, auth_headers: dict, published: list):
+    # El owner tiene todos los bits sin depender de ningún rol, así que la
+    # regla no lo toca.
+    server_id = _create_server(client, auth_headers)
+    target = _create_role(client, auth_headers, server_id, "Writer")
+
+    res = client.patch(
+        f"/servers/{server_id}/roles/{target}",
+        json={"permissions": ["ADMINISTRATOR"]},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 200
+
+
+def test_editing_a_role_that_already_has_administrator_is_not_blocked(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    # La regla mira los bits que se *agregan*: editar otra cosa de un rol que
+    # ya tenía ADMINISTRATOR no es conceder nada nuevo.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _create_server(client, owner)
+    target = _create_role(client, owner, server_id, "Writer")
+    manager = _create_role(client, owner, server_id, "Manager")
+    _grant(db, target, permissions.ADMINISTRATOR)
+    _grant(db, manager, permissions.MANAGE_ROLES)
+    _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
+
+    res = client.patch(
+        f"/servers/{server_id}/roles/{target}",
+        json={"permissions": ["ADMINISTRATOR", "VIEW_CHANNEL"]},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 200
+
+
+def test_manage_roles_can_still_grant_a_permission_it_does_not_have(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    # ADMINISTRATOR es el único bit con la regla: un administrador de roles
+    # cuyo rol no incluye SEND_MESSAGES tiene que poder dárselo a otros.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _create_server(client, owner)
+    target = _create_role(client, owner, server_id, "Writer")
+    manager = _create_role(client, owner, server_id, "Manager")
+    _grant(db, manager, permissions.MANAGE_ROLES)
+    _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
+
+    res = client.patch(
+        f"/servers/{server_id}/roles/{target}",
+        json={"permissions": ["SEND_MESSAGES"]},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 200

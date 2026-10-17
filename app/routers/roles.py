@@ -141,6 +141,29 @@ def update_role_permissions(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # Nadie concede ADMINISTRATOR si no lo tiene. La jerarquía impide
+    # escalarse a uno mismo, pero no impedía fabricar un administrador: con
+    # solo MANAGE_ROLES se podía editar un rol de menor posición para darle
+    # ADMINISTRATOR y asignárselo a un miembro por debajo.
+    #
+    # Es el único bit con esta regla, a propósito. Los demás se pueden otorgar
+    # sin tenerlos: un administrador de roles cuyo rol no incluye
+    # SEND_MESSAGES tiene que poder dárselo a otros, y ese caso está probado.
+    # ADMINISTRATOR es distinto porque concede todo lo demás, incluido
+    # MANAGE_ROLES: regalarlo es regalar el servidor.
+    if (
+        server.owner_id != current_user
+        and permissions.has(new_permissions, permissions.ADMINISTRATOR)
+        and not permissions.has(role.permissions or permissions.NONE, permissions.ADMINISTRATOR)
+        and not permissions.has(
+            permissions.effective(db, server, current_user), permissions.ADMINISTRATOR
+        )
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="No podés conceder ADMINISTRATOR si no lo tenés",
+        )
+
     # CA2: nadie se deja a sí mismo sin administración, que es lo que evita que
     # el servidor quede sin nadie que pueda administrarlo. Se mira el resultado
     # efectivo y no solo este rol: si otro rol suyo le sigue dando
