@@ -278,7 +278,9 @@ def test_a_stranger_cannot_edit(client: TestClient, auth_headers: dict, publishe
         headers=auth_headers,
     )
 
-    assert res.status_code in (403, 404)
+    # Determinista: MANAGE_ROLES se chequea antes de resolver el rol, así que
+    # un extraño ve 403 y no 404.
+    assert res.status_code == 403
 
 
 def test_manage_roles_is_enough_without_being_the_owner(

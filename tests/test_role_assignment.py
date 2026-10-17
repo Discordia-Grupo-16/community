@@ -331,3 +331,50 @@ def test_assigning_a_role_from_another_server(
     res = client.put(_url(mine, foreign, target), headers=auth_headers)
 
     assert res.status_code == 404
+
+
+# --- El permiso antes que los 404 (review de community#16) ---
+
+
+def test_assigning_without_manage_roles_hides_whether_the_role_exists(
+    client: TestClient, auth_headers: dict, db: Session, published: list
+):
+    # Quien no tiene el permiso recibe 403 tanto si el rol existe como si no,
+    # así no puede usar el código de respuesta para enumerar roles.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _server(client, owner)
+    real_role = _role(client, owner, server_id, "Writer")
+    stranger = uuid.uuid4()
+    _member(db, server_id, stranger)
+    headers = {"X-User-Id": str(stranger)}
+
+    existing = client.put(
+        f"/servers/{server_id}/roles/{real_role}/members/{stranger}", headers=headers
+    )
+    made_up = client.put(
+        f"/servers/{server_id}/roles/{uuid.uuid4()}/members/{stranger}", headers=headers
+    )
+
+    assert existing.status_code == 403
+    assert made_up.status_code == 403
+
+
+def test_removing_without_manage_roles_hides_whether_the_member_exists(
+    client: TestClient, auth_headers: dict, db: Session, published: list
+):
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _server(client, owner)
+    role_id = _role(client, owner, server_id, "Writer")
+    stranger = uuid.uuid4()
+    _member(db, server_id, stranger)
+    headers = {"X-User-Id": str(stranger)}
+
+    a_member = client.delete(
+        f"/servers/{server_id}/roles/{role_id}/members/{stranger}", headers=headers
+    )
+    not_a_member = client.delete(
+        f"/servers/{server_id}/roles/{role_id}/members/{uuid.uuid4()}", headers=headers
+    )
+
+    assert a_member.status_code == 403
+    assert not_a_member.status_code == 403
