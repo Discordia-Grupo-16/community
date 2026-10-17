@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import models, permissions
+from app.schemas import ServerOut
 
 
 @pytest.fixture(autouse=True)
@@ -135,3 +136,58 @@ def test_the_permissions_travel_with_the_hidden_channels(
 
     assert body["channels"] == []
     assert body["my_permissions"] == permissions.SEND_MESSAGES
+
+
+# --- Ningún endpoint que devuelva ServerOut se saltea _visible ---
+#
+# `ServerOut.my_permissions` tiene default NONE, así que un camino que
+# construya el modelo directo desde el ORM no falla: devuelve cero permisos y
+# el cliente cree que no puede nada. Estos dos tests son lo que hace que ese
+# olvido falle en vez de mentir.
+
+
+def _server_out_routes() -> list[tuple[str, str]]:
+    """Las rutas declaradas con ServerOut como respuesta, leídas del router."""
+    from fastapi.routing import APIRoute
+
+    from app.main import app
+
+    found = []
+    for route in app.routes:
+        if not isinstance(route, APIRoute) or route.response_model is None:
+            continue
+        model = route.response_model
+        if model is ServerOut or getattr(model, "__args__", ()) == (ServerOut,):
+            for method in route.methods - {"HEAD", "OPTIONS"}:
+                found.append((method, route.path))
+    return sorted(found)
+
+
+def test_every_server_out_route_is_covered_by_this_file():
+    # Si alguien agrega un endpoint que devuelve ServerOut, este test falla y
+    # lo obliga a sumarlo al de abajo, que es el que chequea los permisos.
+    assert _server_out_routes() == [
+        ("GET", "/servers/"),
+        ("GET", "/servers/{server_id}"),
+        ("POST", "/servers/"),
+    ]
+
+
+def test_every_server_out_route_resolves_the_permissions(client: TestClient, auth_headers: dict):
+    # El owner tiene todos los bits. Un camino que no pase por `_visible`
+    # devolvería NONE, que es el default del schema.
+    created = client.post("/servers/", data={"name": "Test Server"}, headers=auth_headers)
+    assert created.status_code == 201
+    server_id = created.json()["id"]
+
+    assert created.json()["my_permissions"] == permissions.ALL
+
+    listed = client.get("/servers/", headers=auth_headers)
+    assert listed.status_code == 200
+    mine = [s for s in listed.json() if s["id"] == server_id]
+    assert len(mine) == 1
+    assert mine[0]["my_permissions"] == permissions.ALL
+
+    one = client.get(f"/servers/{server_id}", headers=auth_headers)
+    assert one.status_code == 200
+    assert one.json()["my_permissions"] == permissions.ALL
