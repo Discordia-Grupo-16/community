@@ -1,9 +1,9 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
-from app import models
+from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.schemas import RoleOut, ServerMemberOut
@@ -59,3 +59,42 @@ def list_members(
         )
         for member in members
     ]
+
+
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def kick_member(
+    server_id: uuid.UUID,
+    user_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+):
+    """Kicks a member out of the server (SCRUM-68).
+
+    CA1: the member loses the membership and its roles, but is NOT written to
+    `banned_members`, so any valid invitation brings them back. That is what
+    sets a kick apart from a ban.
+
+    CA2 and CA3 are the shared `authorize_removal` asked with KICK_MEMBERS:
+    permission first, then hierarchy, and only then the 404.
+
+    Publishes `community.member.left` with `reason: "kicked"` after the commit
+    (D3), the same event as leaving and banning.
+    """
+    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    if not server:
+        raise HTTPException(status_code=404, detail="Servidor no encontrado")
+
+    member = moderation.authorize_removal(
+        db,
+        server,
+        current_user,
+        user_id,
+        permissions.KICK_MEMBERS,
+        "No tenés permiso para expulsar miembros de este servidor",
+    )
+
+    db.delete(member)
+    db.commit()
+
+    moderation.announce_member_left(server_id, user_id, moderation.REASON_KICKED, x_correlation_id)
