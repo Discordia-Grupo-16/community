@@ -63,6 +63,9 @@ def revoke_ban(
     missing ban answers 204 too. The permission goes first, so a 204 or a 403
     never tells someone without BAN_MEMBERS whether the user is banned.
 
+    One DELETE statement and not a lookup plus an ORM delete: two moderators
+    revoking at once both get 204, and the second one simply matches no rows.
+
     No hierarchy check: the banned user is no longer a member and has no roles
     to compare against. No event either: nobody would consume it, and coming
     back publishes `community.member.joined` like any other join.
@@ -79,18 +82,10 @@ def revoke_ban(
         "No tenés permiso para revocar baneos en este servidor",
     )
 
-    ban = (
-        db.query(models.BannedMember)
-        .filter(
-            models.BannedMember.server_id == server_id,
-            models.BannedMember.user_id == user_id,
-        )
-        .first()
-    )
-    if ban is None:
-        return
-
-    db.delete(ban)
+    db.query(models.BannedMember).filter(
+        models.BannedMember.server_id == server_id,
+        models.BannedMember.user_id == user_id,
+    ).delete(synchronize_session=False)
     db.commit()
 
 
