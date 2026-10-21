@@ -3,9 +3,9 @@ import uuid
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import models
+from app import models, permissions
 from app.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, require_permission
 from app.rabbitmq import publish
 from app.schemas import ChannelOut
 
@@ -21,9 +21,29 @@ def _get_server_or_404(server_id: uuid.UUID, db: Session):
     return server
 
 
-def _require_owner(server, current_user: uuid.UUID):
-    if server.owner_id != current_user:
-        raise HTTPException(status_code=403, detail="Solo el owner puede gestionar los canales")
+def _require_manage(db: Session, server, current_user: uuid.UUID):
+    """Gestionar canales pide MANAGE_CHANNELS (ADR-0011).
+
+    Reemplaza al chequeo de owner que traía este router: un servidor puede
+    delegar la gestión de canales sin entregar el servidor entero.
+    """
+    require_permission(
+        db,
+        server,
+        current_user,
+        permissions.MANAGE_CHANNELS,
+        "No tenés permiso para gestionar los canales de este servidor",
+    )
+
+
+def _require_view(db: Session, server, current_user: uuid.UUID):
+    require_permission(
+        db,
+        server,
+        current_user,
+        permissions.VIEW_CHANNEL,
+        "No tenés permiso para ver los canales de este servidor",
+    )
 
 
 def _get_channel_or_404(channel_id: uuid.UUID, server_id: uuid.UUID, db: Session):
@@ -46,7 +66,7 @@ def list_channels(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    _get_server_or_404(server_id, db)
+    server = _get_server_or_404(server_id, db)
     is_member = (
         db.query(models.ServerMember)
         .filter(
@@ -57,6 +77,11 @@ def list_channels(
     )
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
+    # Paso 5 de SCRUM-61 y corrección 6 del profesor: sin VIEW_CHANNEL los
+    # canales no se listan. Es 403 y no una lista vacía porque el usuario sí es
+    # miembro: la diferencia entre "este servidor no tiene canales" y "no podés
+    # verlos" importa para la pantalla.
+    _require_view(db, server, current_user)
     return (
         db.query(models.Channel)
         .filter(models.Channel.server_id == server_id)
@@ -85,7 +110,7 @@ def create_channel(
         raise HTTPException(status_code=422, detail="El tipo de canal debe ser 'text' o 'voice'")
 
     server = _get_server_or_404(server_id, db)
-    _require_owner(server, current_user)
+    _require_manage(db, server, current_user)
 
     duplicate = (
         db.query(models.Channel)
@@ -136,9 +161,7 @@ def update_channel(
     x_correlation_id: str = Header(default=""),
 ):
     server = _get_server_or_404(server_id, db)
-    _require_owner(
-        server, current_user
-    )  # TODO Until a full permission system is in place, only the server owner can manage roles.
+    _require_manage(db, server, current_user)
     channel = _get_channel_or_404(channel_id, server_id, db)
 
     if name is not None:
@@ -192,7 +215,7 @@ def delete_channel(
     x_correlation_id: str = Header(default=""),
 ):
     server = _get_server_or_404(server_id, db)
-    _require_owner(server, current_user)
+    _require_manage(db, server, current_user)
     channel = _get_channel_or_404(channel_id, server_id, db)
     db.delete(channel)
     db.commit()
