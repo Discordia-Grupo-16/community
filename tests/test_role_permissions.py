@@ -25,6 +25,10 @@ def _create_server(client: TestClient, headers: dict) -> str:
 
 
 def _create_role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
+    """Crea un rol. **El orden importa:** un rol nuevo nace abajo de la
+    jerarquía, así que el primero que se crea queda por encima de los que
+    vienen después (ver `_make_room_at_the_bottom` en el router).
+    """
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
     return res.json()["id"]
@@ -162,8 +166,8 @@ def test_an_admin_cannot_drop_administrator_from_their_own_role(
     # es el CA2. Editar el rol más alto de uno mismo ya lo impide la jerarquía.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    role_id = _create_role(client, owner, server_id, "Admin")
     higher = _create_role(client, owner, server_id, "Manager")
+    role_id = _create_role(client, owner, server_id, "Admin")
     _grant(db, role_id, permissions.ADMINISTRATOR)
     _grant(db, higher, permissions.MANAGE_ROLES)
     admin = uuid.UUID(auth_headers["X-User-Id"])
@@ -187,8 +191,8 @@ def test_dropping_administrator_is_allowed_when_another_role_still_grants_it(
     # admin role the user keeps it, so there is nothing to protect against.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    first = _create_role(client, owner, server_id, "Admin A")
     second = _create_role(client, owner, server_id, "Admin B")
+    first = _create_role(client, owner, server_id, "Admin A")
     _grant(db, first, permissions.ADMINISTRATOR)
     _grant(db, second, permissions.ADMINISTRATOR)
 
@@ -209,12 +213,10 @@ def test_dropping_administrator_is_allowed_when_another_role_still_grants_it(
 def test_an_admin_can_drop_administrator_from_a_role_they_do_not_hold(
     client: TestClient, auth_headers: dict, published: list, db: Session
 ):
-    # `other` se crea primero para que quede por debajo: la jerarquía pide
-    # estar estrictamente por encima del rol que se edita.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    other = _create_role(client, owner, server_id, "Other Admin")
     mine = _create_role(client, owner, server_id, "Admin")
+    other = _create_role(client, owner, server_id, "Other Admin")
     _grant(db, mine, permissions.ADMINISTRATOR)
     _grant(db, other, permissions.ADMINISTRATOR)
     _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), mine)
@@ -288,10 +290,8 @@ def test_manage_roles_is_enough_without_being_the_owner(
 ):
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    # El target primero, así queda por debajo: la jerarquía pide estar
-    # estrictamente por encima del rol que se edita.
-    target = _create_role(client, owner, server_id, "Writer")
     manager = _create_role(client, owner, server_id, "Manager")
+    target = _create_role(client, owner, server_id, "Writer")
     _grant(db, manager, permissions.MANAGE_ROLES)
     _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
 
@@ -376,8 +376,8 @@ def test_manage_roles_cannot_grant_administrator_without_having_it(
     # asignárselo a alguien por debajo.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    target = _create_role(client, owner, server_id, "Writer")
     manager = _create_role(client, owner, server_id, "Manager")
+    target = _create_role(client, owner, server_id, "Writer")
     _grant(db, manager, permissions.MANAGE_ROLES)
     _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
 
@@ -398,8 +398,8 @@ def test_an_admin_can_grant_administrator(
 ):
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    target = _create_role(client, owner, server_id, "Writer")
     admin = _create_role(client, owner, server_id, "Admin")
+    target = _create_role(client, owner, server_id, "Writer")
     _grant(db, admin, permissions.ADMINISTRATOR)
     _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), admin)
 
@@ -434,8 +434,8 @@ def test_editing_a_role_that_already_has_administrator_is_not_blocked(
     # ya tenía ADMINISTRATOR no es conceder nada nuevo.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    target = _create_role(client, owner, server_id, "Writer")
     manager = _create_role(client, owner, server_id, "Manager")
+    target = _create_role(client, owner, server_id, "Writer")
     _grant(db, target, permissions.ADMINISTRATOR)
     _grant(db, manager, permissions.MANAGE_ROLES)
     _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
@@ -456,8 +456,8 @@ def test_manage_roles_can_still_grant_a_permission_it_does_not_have(
     # cuyo rol no incluye SEND_MESSAGES tiene que poder dárselo a otros.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _create_server(client, owner)
-    target = _create_role(client, owner, server_id, "Writer")
     manager = _create_role(client, owner, server_id, "Manager")
+    target = _create_role(client, owner, server_id, "Writer")
     _grant(db, manager, permissions.MANAGE_ROLES)
     _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
 
@@ -468,3 +468,27 @@ def test_manage_roles_can_still_grant_a_permission_it_does_not_have(
     )
 
     assert res.status_code == 200
+
+
+def test_a_manager_can_edit_a_role_created_after_its_own(
+    client: TestClient, auth_headers: dict, published: list, db: Session
+):
+    # El agujero que cierra `_make_room_at_the_bottom`: cuando la posición era
+    # la cantidad de roles, cada rol nuevo nacía por encima de todos los
+    # anteriores, así que un rol con MANAGE_ROLES no podía editar uno más débil
+    # creado después. Sin endpoint para reordenar (SCRUM-65), el orden de
+    # creación decidía quién manda para siempre.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _create_server(client, owner)
+    manager = _create_role(client, owner, server_id, "Manager")
+    _grant(db, manager, permissions.MANAGE_ROLES)
+    _join(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), manager)
+    later = _create_role(client, owner, server_id, "Writer")
+
+    res = client.patch(
+        f"/servers/{server_id}/roles/{later}",
+        json={"permissions": ["SEND_MESSAGES"]},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 200, "un rol creado después nace abajo, no arriba"

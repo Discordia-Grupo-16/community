@@ -216,8 +216,8 @@ def test_cannot_mark_as_default_a_role_above_your_own(client: TestClient, db: Se
     # la misma escalada que la jerarquía impide al asignarlo a mano.
     owner = {"X-User-Id": str(OWNER)}
     server_id = _server(client, owner)
-    manager = _role(client, owner, server_id, "Manager")
     higher = _role(client, owner, server_id, "Admin")
+    manager = _role(client, owner, server_id, "Manager")
     _grant(db, manager, permissions.MANAGE_ROLES)
     actor = uuid.uuid4()
     _give(db, server_id, actor, manager)

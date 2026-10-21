@@ -26,14 +26,51 @@ def test_create_role_success(client: TestClient, auth_headers: dict):
     assert data["server_id"] == server_id
 
 
-def test_create_role_position_is_last(client: TestClient, auth_headers: dict):
+def test_a_new_role_is_born_at_the_bottom(client: TestClient, auth_headers: dict):
+    # Justo encima del `everyone` que se crea con el servidor, que ocupa la
+    # posición 0 y es el piso que tiene todo el mundo.
     server_id = _create_server(client, auth_headers)
-    client.post(f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers)
-    res = client.post(f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers)
+
+    res = client.post(f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers)
+
     assert res.status_code == 201
-    # El rol por defecto del servidor ocupa la posición 0 (SCRUM-63), así que
-    # el primero que se crea a mano queda en 1 y este en 2.
-    assert res.json()["position"] == 2
+    assert res.json()["position"] == 1
+
+
+def test_creating_a_role_pushes_the_previous_ones_up(client: TestClient, auth_headers: dict):
+    server_id = _create_server(client, auth_headers)
+    first = client.post(
+        f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers
+    ).json()
+
+    second = client.post(
+        f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers
+    ).json()
+
+    roles = {
+        role["name"]: role["position"]
+        for role in client.get(f"/servers/{server_id}/roles/", headers=auth_headers).json()
+    }
+    assert second["position"] == 1
+    assert roles["First"] == first["position"] + 1 == 2
+    assert roles[permissions.DEFAULT_ROLE_NAME] == 0, "el rol por defecto sigue siendo el piso"
+
+
+def test_the_positions_stay_distinct(client: TestClient, auth_headers: dict):
+    # Dos roles en la misma posición no pueden actuar uno sobre el otro, porque
+    # la regla 4 del ADR-0011 pide estar estrictamente por encima. Un empate
+    # deja un agujero silencioso en la jerarquía.
+    server_id = _create_server(client, auth_headers)
+    for name in ("A", "B", "C"):
+        client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=auth_headers)
+
+    positions = [
+        role["position"]
+        for role in client.get(f"/servers/{server_id}/roles/", headers=auth_headers).json()
+    ]
+
+    assert positions == sorted(positions)
+    assert len(set(positions)) == len(positions), f"got = {positions}, want todas distintas"
 
 
 def test_create_role_empty_name(client: TestClient, auth_headers: dict):
@@ -80,9 +117,10 @@ def test_list_roles(client: TestClient, auth_headers: dict):
     res = client.get(f"/servers/{server_id}/roles/", headers=auth_headers)
     assert res.status_code == 200
     names = [r["name"] for r in res.json()]
-    # `everyone` primero: es el rol por defecto del servidor y va en la
-    # posición más baja (SCRUM-63).
-    assert names == [permissions.DEFAULT_ROLE_NAME, "First", "Second"]
+    # Ordenados por posición ascendente, o sea de abajo hacia arriba de la
+    # jerarquía: `everyone` es el piso (SCRUM-63) y "Second", creado último,
+    # nació justo encima suyo y empujó a "First".
+    assert names == [permissions.DEFAULT_ROLE_NAME, "Second", "First"]
 
 
 # --- Listar roles pide ser miembro (review de docs#31 / community#16) ---
