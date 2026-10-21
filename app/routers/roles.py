@@ -1,6 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import models, permissions
@@ -71,6 +72,45 @@ def _require_manage_roles(db: Session, server, current_user: uuid.UUID):
     )
 
 
+def _make_room_at_the_bottom(db: Session, server_id: uuid.UUID) -> int:
+    """Hace lugar para un rol nuevo abajo de la jerarquía y devuelve su posición.
+
+    Un rol nuevo nace **justo encima del más bajo del servidor**, y todo lo que
+    estaba encima sube un lugar. Es lo que hace Discord, y la razón no es la
+    costumbre: el rol más bajo es el que tiene todo el mundo —el `everyone` que
+    se crea con el servidor (SCRUM-63)—, así que un rol por debajo de ese no
+    serviría para nada en la jerarquía. Todos los miembros ya están a la altura
+    de ese piso, y la regla 4 del ADR-0011 pide estar *estrictamente* por
+    encima, así que nadie podría usarlo para moderar a nadie.
+
+    Antes la posición era la cantidad de roles, o sea que cada rol nuevo nacía
+    por encima de todos los anteriores. Como no hay endpoint para reordenar
+    (SCRUM-65), el orden de creación decidía quién manda para siempre: un rol
+    con MANAGE_ROLES creado antes no podía editar un rol más débil creado
+    después. Ver `docs/adr/0001-posicion-de-los-roles-nuevos.md`.
+
+    Las posiciones quedan distintas entre sí, que es lo que la jerarquía
+    necesita para no empatar.
+    """
+    lowest = (
+        db.query(func.min(models.Role.position)).filter(models.Role.server_id == server_id).scalar()
+    )
+    if lowest is None:
+        # Un servidor sin ningún rol. No pasa con los que crea este servicio,
+        # que nacen con `everyone`, pero sí con los que quedaron de antes.
+        return 0
+
+    db.query(models.Role).filter(
+        models.Role.server_id == server_id,
+        models.Role.position > lowest,
+    ).update(
+        {models.Role.position: models.Role.position + 1},
+        synchronize_session=False,
+    )
+    db.flush()
+    return lowest + 1
+
+
 @router.post("/", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
 def create_role(
     server_id: uuid.UUID,
@@ -78,6 +118,12 @@ def create_role(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
+    """Crea un rol sin permisos y en el punto más bajo de la jerarquía.
+
+    Sin permisos para que crear un rol nunca sea una forma indirecta de
+    conceder algo: los permisos se le dan después con el `PATCH`, que sí chequea
+    jerarquía. Abajo por lo que explica `_make_room_at_the_bottom`.
+    """
     name = name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="El nombre del rol no puede estar vacío")
@@ -89,7 +135,7 @@ def create_role(
     server = _get_server_or_404(server_id, db)
     _require_manage_roles(db, server, current_user)
 
-    position = db.query(models.Role).filter(models.Role.server_id == server_id).count()
+    position = _make_room_at_the_bottom(db, server_id)
 
     role = models.Role(
         server_id=server_id,
