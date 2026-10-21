@@ -28,6 +28,10 @@ def _server(client: TestClient, headers: dict) -> str:
 
 
 def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
+    """Crea un rol. **El orden importa:** un rol nuevo nace abajo de la
+    jerarquía, así que el primero que se crea queda por encima de los que
+    vienen después (ver `docs/adr/0001-posicion-de-los-roles-nuevos.md`).
+    """
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
     return res.json()["id"]
@@ -212,8 +216,8 @@ def test_cannot_ban_a_member_with_an_equal_or_higher_role(
 ):
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _server(client, owner)
-    low = _role(client, owner, server_id, "Mod")
     high = _role(client, owner, server_id, "Admin")
+    low = _role(client, owner, server_id, "Mod")
     _grant(db, low, permissions.BAN_MEMBERS)
     actor, target = uuid.uuid4(), uuid.uuid4()
     _join(db, server_id, actor, low)
