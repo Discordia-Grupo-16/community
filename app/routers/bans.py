@@ -1,6 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models, moderation, permissions
@@ -81,6 +82,17 @@ def ban_member(
             reason=reason or None,
         )
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Dos baneos simultáneos del mismo miembro: los dos pasaron el chequeo de
+        # "ya está baneado" con None y el segundo choca con la constraint
+        # `(server_id, user_id)`. El rollback deshace también el borrado de la
+        # membresía, pero el estado final es el correcto igual: la request que
+        # ganó ya la borró, ya registró el baneo y ya anunció el evento. Por eso
+        # acá se responde 204 y no se vuelve a anunciar: es la misma idempotencia
+        # que promete el contrato, no un parche.
+        db.rollback()
+        return
 
     moderation.announce_member_left(server_id, user_id, moderation.REASON_BANNED, x_correlation_id)

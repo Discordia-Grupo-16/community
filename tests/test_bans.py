@@ -2,6 +2,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models, moderation, permissions
@@ -339,6 +340,30 @@ def test_nobody_can_ban_themselves(client: TestClient, db: Session, published: l
     res = _ban(client, {"X-User-Id": str(actor)}, server_id, actor)
 
     assert res.status_code == 403
+
+
+def test_two_simultaneous_bans_keep_the_promised_idempotency(
+    client: TestClient, auth_headers: dict, db: Session, published: list, monkeypatch
+):
+    # Dos requests a la vez pasan las dos el chequeo de "ya está baneado" con
+    # None, y la segunda choca con la constraint `(server_id, user_id)` al
+    # commitear. Un test sincrónico no puede tener las dos en vuelo, así que se
+    # fuerza el error que la base devolvería; lo que se fija es que el endpoint
+    # responda 204 y no 500, que es lo que el contrato promete.
+    server_id = _server(client, auth_headers)
+    target = uuid.uuid4()
+    _join(db, server_id, target)
+
+    def failing_commit(self):
+        raise IntegrityError("duplicate key", None, Exception("ya existe"))
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    published.clear()
+
+    res = _ban(client, auth_headers, server_id, target)
+
+    assert res.status_code == 204
+    assert published == [], "la request que ganó ya anunció el evento"
 
 
 # --- CA3: sin permisos ---
