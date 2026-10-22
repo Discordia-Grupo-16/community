@@ -292,17 +292,18 @@ def test_a_member_without_ban_members_cannot_ban(client: TestClient, db: Session
 def test_the_permission_is_checked_before_the_404s(
     client: TestClient, db: Session, published: list
 ):
-    # Quien no tiene el permiso recibe 403 tanto si el usuario es miembro como
-    # si no, así no puede enumerar miembros por el código de respuesta.
+    # Quien no tiene el permiso recibe 403 también cuando el blanco no es
+    # miembro, que es el caso que daría 404 si el orden fuera el otro. Así el
+    # código de respuesta no sirve para enumerar miembros.
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _server(client, owner)
     actor = uuid.uuid4()
     _join(db, server_id, actor)
     headers = {"X-User-Id": str(actor)}
 
-    a_member = _ban(client, headers, server_id, uuid.uuid4())
+    not_a_member = _ban(client, headers, server_id, uuid.uuid4())
 
-    assert a_member.status_code == 403
+    assert not_a_member.status_code == 403
 
 
 def test_banning_someone_who_is_not_a_member_is_404(
