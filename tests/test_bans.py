@@ -342,6 +342,25 @@ def test_nobody_can_ban_themselves(client: TestClient, db: Session, published: l
     assert res.status_code == 403
 
 
+def test_banning_someone_already_banned_still_needs_the_permission(
+    client: TestClient, db: Session, published: list
+):
+    # Sin este chequeo el camino idempotente convierte al endpoint en un oráculo
+    # de "¿está baneado tal usuario?": contestaría 204 a cualquiera que acierte
+    # un baneado y 403 con cualquier otro.
+    owner = {"X-User-Id": str(uuid.uuid4())}
+    server_id = _server(client, owner)
+    target = uuid.uuid4()
+    _join(db, server_id, target)
+    _ban(client, owner, server_id, target)
+    actor = uuid.uuid4()
+    _join(db, server_id, actor)
+
+    res = _ban(client, {"X-User-Id": str(actor)}, server_id, target)
+
+    assert res.status_code == 403
+
+
 def test_two_simultaneous_bans_keep_the_promised_idempotency(
     client: TestClient, auth_headers: dict, db: Session, published: list, monkeypatch
 ):
