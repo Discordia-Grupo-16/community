@@ -9,6 +9,12 @@ from app.dependencies import get_current_user, require_permission
 
 router = APIRouter(prefix="/servers/{server_id}/bans", tags=["bans"])
 
+#: Largo máximo del motivo. La columna es `Text`, así que sin este tope una
+#: llamada directa a la API guarda cualquier cosa: el corte del front no es una
+#: validación, es una comodidad. El contrato ya declaraba `maxLength: 500` y
+#: nadie lo cumplía.
+MAX_REASON_LENGTH = 500
+
 
 @router.put("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def ban_member(
@@ -35,6 +41,16 @@ def ban_member(
     estado que se pide ya es el actual?", y para eso alcanza con tener el
     permiso.
     """
+    # El 422 va antes que todo lo demás, como en `create_role`: es validación de
+    # entrada pura, no depende del estado del servidor, así que no puede filtrar
+    # nada y falla rápido.
+    reason = (reason or "").strip()
+    if len(reason) > MAX_REASON_LENGTH:
+        raise HTTPException(
+            status_code=422,
+            detail=f"El motivo no puede superar los {MAX_REASON_LENGTH} caracteres",
+        )
+
     server = db.query(models.Server).filter(models.Server.id == server_id).first()
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
@@ -62,7 +78,7 @@ def ban_member(
             server_id=server_id,
             user_id=user_id,
             banned_by=current_user,
-            reason=(reason or "").strip() or None,
+            reason=reason or None,
         )
     )
     db.commit()

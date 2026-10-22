@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import models, moderation, permissions
+from app.routers import bans
 
 OWNER = uuid.UUID("550e8400-e29b-41d4-a716-446655440000")
 
@@ -206,6 +207,73 @@ def test_banning_twice_leaves_the_same_state(
         == 1
     )
     assert published == [], "el segundo no vuelve a anunciar nada"
+
+
+def test_a_reason_longer_than_the_limit_is_refused(
+    client: TestClient, auth_headers: dict, db: Session, published: list
+):
+    # La columna es `Text`: sin este tope, una llamada directa a la API guarda
+    # cualquier largo. El corte del front es una comodidad, no una validación.
+    server_id = _server(client, auth_headers)
+    target = uuid.uuid4()
+    _join(db, server_id, target)
+
+    res = client.put(
+        f"/servers/{server_id}/bans/{target}",
+        data={"reason": "x" * (bans.MAX_REASON_LENGTH + 1)},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 422
+    assert _is_member(db, server_id, target), "no se banea a nadie con un motivo inválido"
+
+
+def test_a_reason_exactly_at_the_limit_is_accepted(
+    client: TestClient, auth_headers: dict, db: Session, published: list
+):
+    server_id = _server(client, auth_headers)
+    target = uuid.uuid4()
+    _join(db, server_id, target)
+
+    res = client.put(
+        f"/servers/{server_id}/bans/{target}",
+        data={"reason": "x" * bans.MAX_REASON_LENGTH},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 204
+
+
+def test_the_reason_is_measured_after_trimming(
+    client: TestClient, auth_headers: dict, db: Session, published: list
+):
+    # Si se midiera antes del strip, un motivo válido rodeado de espacios se
+    # rechazaría.
+    server_id = _server(client, auth_headers)
+    target = uuid.uuid4()
+    _join(db, server_id, target)
+
+    res = client.put(
+        f"/servers/{server_id}/bans/{target}",
+        data={"reason": "  " + "x" * bans.MAX_REASON_LENGTH + "  "},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 204
+
+
+def test_the_reason_is_validated_before_everything_else(
+    client: TestClient, auth_headers: dict, published: list
+):
+    # Es validación de entrada pura, así que no depende del estado y puede ir
+    # primera. Con un servidor inexistente igual contesta 422 y no 404.
+    res = client.put(
+        f"/servers/{uuid.uuid4()}/bans/{uuid.uuid4()}",
+        data={"reason": "x" * (bans.MAX_REASON_LENGTH + 1)},
+        headers=auth_headers,
+    )
+
+    assert res.status_code == 422
 
 
 # --- CA2: jerarquía ---
