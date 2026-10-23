@@ -179,9 +179,9 @@ def test_kicking_takes_the_roles_away_too(
 def test_a_higher_role_can_kick_a_lower_one(client: TestClient, db: Session, published: list):
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _server(client, owner)
-    low = _role(client, owner, server_id, "Mod")
     high = _role(client, owner, server_id, "Admin")
-    # `high` is created later, so it gets the higher position.
+    low = _role(client, owner, server_id, "Mod")
+    # A new role is born at the bottom (ADR 0001), so the one created first ends up higher.
     _grant(db, high, permissions.KICK_MEMBERS)
     actor, target = uuid.uuid4(), uuid.uuid4()
     _join(db, server_id, actor, high)
@@ -196,9 +196,9 @@ def test_a_higher_role_can_kick_a_lower_one(client: TestClient, db: Session, pub
 def test_cannot_kick_a_member_with_a_higher_role(client: TestClient, db: Session, published: list):
     owner = {"X-User-Id": str(uuid.uuid4())}
     server_id = _server(client, owner)
-    low = _role(client, owner, server_id, "Mod")
     high = _role(client, owner, server_id, "Admin")
-    _grant(db, low, permissions.KICK_MEMBERS)
+    low = _role(client, owner, server_id, "Mod")
+    _grant(db, low,permissions.KICK_MEMBERS)
     actor, target = uuid.uuid4(), uuid.uuid4()
     _join(db, server_id, actor, low)
     _join(db, server_id, target, high)
