@@ -198,7 +198,7 @@ def test_cannot_kick_a_member_with_a_higher_role(client: TestClient, db: Session
     server_id = _server(client, owner)
     high = _role(client, owner, server_id, "Admin")
     low = _role(client, owner, server_id, "Mod")
-    _grant(db, low,permissions.KICK_MEMBERS)
+    _grant(db, low, permissions.KICK_MEMBERS)
     actor, target = uuid.uuid4(), uuid.uuid4()
     _join(db, server_id, actor, low)
     _join(db, server_id, target, high)
