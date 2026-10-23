@@ -1,9 +1,10 @@
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models
+from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.rabbitmq import publish
@@ -28,6 +29,28 @@ def _validate_icon(icon: UploadFile) -> None:
             detail="El ícono no puede superar los 8 MB",
         )
     icon.file.seek(0)  # resetear para que pueda leerse de nuevo si se necesita
+
+
+def _visible(db: Session, server, current_user: uuid.UUID) -> ServerOut:
+    """Arma la respuesta para quien la pide: sus permisos y lo que puede ver.
+
+    Se construye el modelo de salida antes de vaciar la lista: `channels` es
+    una relación con `delete-orphan`, así que asignarle [] al objeto del ORM
+    borraría los canales de la base en el próximo flush.
+
+    Los permisos del CP2 son por servidor y no por canal (los por canal son
+    SCRUM-66, optativa del CP3): o se ven todos o no se ve ninguno.
+
+    Se calculan una sola vez y se usan para las dos cosas: decirle al cliente
+    qué puede hacer y decidir si los canales viajan.
+    """
+    effective = permissions.effective(db, server, current_user)
+
+    out = ServerOut.model_validate(server)
+    out.my_permissions = effective
+    if not permissions.has(effective, permissions.VIEW_CHANNEL):
+        out.channels = []
+    return out
 
 
 def _validate_name(name: str) -> str:
@@ -76,6 +99,26 @@ def create_server(
     db.flush()  # genera IDs de canales antes del commit
     general_id, voz_id = general.id, voz.id
 
+    # CA1 de SCRUM-63: el servidor nace con un rol por defecto, así que
+    # cualquiera que entre tiene acceso base sin que nadie le asigne nada. Sin
+    # esto, un miembro nuevo no ve ningún canal ni puede escribir hasta que el
+    # dueño cree un rol, le dé permisos y lo marque.
+    #
+    # Va en la posición 0, la más baja: los roles que se creen después quedan
+    # por encima, que es lo que la jerarquía espera del rol de todos.
+    everyone = models.Role(
+        server_id=server.id,
+        name=permissions.DEFAULT_ROLE_NAME,
+        permissions=permissions.DEFAULT_ROLE_PERMISSIONS,
+        position=0,
+        is_default=True,
+    )
+    db.add(everyone)
+    db.flush()
+    # También al creador: el owner tiene todos los permisos sin depender de
+    # ningún rol, pero si no lo tuviera el nombre del rol sería mentira.
+    db.add(models.MemberRole(member_id=member.id, role_id=everyone.id))
+
     db.commit()
     db.refresh(server)
     publish(
@@ -108,19 +151,43 @@ def create_server(
         },
         x_correlation_id,
     )
-    return server
+    # Después de member.joined: primero existe la membresía y después se le
+    # fijan los permisos. El owner los tiene todos sin depender de ningún rol,
+    # así que `chat` ya lo sabe sin tener que conocer esa regla.
+    publish(
+        permissions.CHANGED_EVENT,
+        permissions.changed_event(db, server, [current_user]),
+        x_correlation_id,
+    )
+    # Por el mismo camino que el resto: el creador es el owner, así que la
+    # respuesta ya le dice que puede todo y el cliente no tiene que deducirlo
+    # comparando `owner_id` con su propio id.
+    return _visible(db, server, current_user)
 
 
 @router.get("/", response_model=list[ServerOut])
 def list_my_servers(
+    with_user: uuid.UUID | None = Query(None, alias="withUser"),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    memberships = (
-        db.query(models.ServerMember).filter(models.ServerMember.user_id == current_user).all()
+    my_server_ids = select(models.ServerMember.server_id).where(
+        models.ServerMember.user_id == current_user
     )
-    server_ids = [m.server_id for m in memberships]
-    return db.query(models.Server).filter(models.Server.id.in_(server_ids)).all()
+    query = db.query(models.Server).filter(models.Server.id.in_(my_server_ids))
+
+    # SCRUM-26 CA 1: "servidores en común". Una lista vacía y no un 404 si el usuario no
+    # existe o no comparte servidores, para no revelar si la cuenta existe.
+    if with_user is not None:
+        their_server_ids = select(models.ServerMember.server_id).where(
+            models.ServerMember.user_id == with_user
+        )
+        query = query.filter(models.Server.id.in_(their_server_ids))
+
+    # Un chequeo por servidor: son los del usuario, no todos los del sistema. Sin
+    # pasar por `_visible` la respuesta saldría con los objetos del ORM crudos y
+    # `my_permissions` quedaría en cero para todos (SCRUM-61).
+    return [_visible(db, server, current_user) for server in query.all()]
 
 
 @router.get("/{server_id}", response_model=ServerOut)
@@ -144,7 +211,7 @@ def get_server(
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
-    return server
+    return _visible(db, server, current_user)
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -192,8 +259,10 @@ def leave_server(
 
     db.delete(member)
     db.commit()
-    publish(
-        "community.member.left",
-        {"serverId": str(server_id), "userId": str(current_user)},
-        x_correlation_id,
+    # Con `reason`, que el contrato del evento declara desde el CP1 y el código
+    # no mandaba. Los tres valores posibles son `left`, `kicked` y `banned`
+    # (D3): el baneo y la expulsión reutilizan este evento en vez de publicar
+    # uno nuevo.
+    moderation.announce_member_left(
+        server_id, current_user, moderation.REASON_LEFT, x_correlation_id
     )

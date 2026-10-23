@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, computed_field, field_validator
+
+from app import permissions
 
 # --- Channel ---
 
@@ -45,10 +47,34 @@ class ServerOut(BaseModel):
     created_at: datetime
     channels: list[ChannelOut] = []
 
+    #: Permisos de **quien hace la request** en este servidor, ya resueltos.
+    #: Sin esto el cliente no tiene con qué decidir qué mostrar: calcularlos por
+    #: su cuenta le exigiría conocer los roles del miembro y rehacer el OR, que
+    #: es lo que el ADR-0011 deja solo en `community`. Lo completa el router,
+    #: que es quien sabe quién llama.
+    my_permissions: int = permissions.NONE
+
+    @computed_field
+    @property
+    def my_permission_names(self) -> list[str]:
+        """Los permisos propios por nombre, para no replicar la tabla de bits."""
+        return permissions.to_names(self.my_permissions)
+
     model_config = {"from_attributes": True}
 
 
 # --- Role ---
+
+
+class RolePermissionsUpdate(BaseModel):
+    """Permisos de un rol, por nombre.
+
+    La API habla por nombre y nunca por el entero: nadie puede revisar en un PR
+    qué habilita `permissions = 73`. El bitmask es un detalle de cómo se guarda
+    (ADR-0011).
+    """
+
+    permissions: list[str]
 
 
 class RoleOut(BaseModel):
@@ -59,6 +85,12 @@ class RoleOut(BaseModel):
     permissions: int
     position: int
     created_at: datetime
+
+    @computed_field
+    @property
+    def permission_names(self) -> list[str]:
+        """El bitmask traducido, para que el cliente no replique la tabla."""
+        return permissions.to_names(self.permissions)
 
     model_config = {"from_attributes": True}
 
@@ -87,5 +119,36 @@ class MemberOut(BaseModel):
     server_id: uuid.UUID
     user_id: uuid.UUID
     joined_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ServerMemberOut(BaseModel):
+    """Un miembro tal como lo necesita una pantalla de roles.
+
+    No lleva `id`: el de la fila de `server_members` no le sirve a nadie de
+    afuera, porque los endpoints de asignación se dirigen por `user_id`.
+
+    Tampoco lleva nombre ni avatar: son de `identity`. Duplicarlos acá sería
+    guardar una copia que se desactualiza sola.
+    """
+
+    user_id: uuid.UUID
+    joined_at: datetime
+    roles: list[RoleOut] = []
+
+
+class BanOut(BaseModel):
+    """A ban as the bans screen needs it.
+
+    No `id`: the row id is useless outside, because the endpoints are addressed
+    by `user_id`. No names either, for the banned user or for the moderator:
+    they belong to `identity`.
+    """
+
+    user_id: uuid.UUID
+    banned_by: uuid.UUID
+    reason: str | None
+    created_at: datetime
 
     model_config = {"from_attributes": True}
