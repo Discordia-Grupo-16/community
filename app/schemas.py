@@ -136,3 +136,19 @@ class ServerMemberOut(BaseModel):
     user_id: uuid.UUID
     joined_at: datetime
     roles: list[RoleOut] = []
+
+
+class BanOut(BaseModel):
+    """A ban as the bans screen needs it.
+
+    No `id`: the row id is useless outside, because the endpoints are addressed
+    by `user_id`. No names either, for the banned user or for the moderator:
+    they belong to `identity`.
+    """
+
+    user_id: uuid.UUID
+    banned_by: uuid.UUID
+    reason: str | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
