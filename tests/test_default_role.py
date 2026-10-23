@@ -79,15 +79,15 @@ def test_a_new_server_has_a_default_role(client: TestClient, auth_headers: dict)
     assert roles[0]["position"] == 0
 
 
-def test_the_default_role_can_see_and_write(client: TestClient, auth_headers: dict):
-    # Ver y escribir, no solo ver: la historia pide un acceso base "sin
-    # intervención manual", y un miembro que lee pero no habla obliga al dueño
-    # a asignarle un rol a cada uno igual.
+def test_the_default_role_can_see_write_and_connect(client: TestClient, auth_headers: dict):
+    # Ver, escribir y entrar a la voz, no solo ver: la historia pide un acceso
+    # base "sin intervención manual", y un miembro que lee pero no habla obliga
+    # al dueño a asignarle un rol a cada uno igual.
     server_id = _server(client, auth_headers)
 
     roles = _roles(client, auth_headers, server_id)
 
-    assert sorted(roles[0]["permission_names"]) == ["SEND_MESSAGES", "VIEW_CHANNEL"]
+    assert sorted(roles[0]["permission_names"]) == ["CONNECT", "SEND_MESSAGES", "VIEW_CHANNEL"]
 
 
 def test_the_creator_also_has_the_default_role(client: TestClient, auth_headers: dict, db: Session):
