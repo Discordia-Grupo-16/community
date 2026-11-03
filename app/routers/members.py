@@ -6,12 +6,12 @@ from sqlalchemy.orm import Session, joinedload
 from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.schemas import RoleOut, ServerMemberOut
+from app.schemas import DataResponse, RoleOut, ServerMemberOut
 
 router = APIRouter(prefix="/servers/{server_id}/members", tags=["members"])
 
 
-@router.get("/", response_model=list[ServerMemberOut])
+@router.get("/", response_model=DataResponse[list[ServerMemberOut]])
 def list_members(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -48,17 +48,19 @@ def list_members(
 
     # Los roles se traen en la misma consulta: uno por miembro serían tantas
     # consultas como miembros tenga el servidor.
-    return [
-        ServerMemberOut(
-            user_id=member.user_id,
-            joined_at=member.joined_at,
-            roles=sorted(
-                (RoleOut.model_validate(mr.role) for mr in member.member_roles),
-                key=lambda role: role.position,
-            ),
-        )
-        for member in members
-    ]
+    return {
+        "data": [
+            ServerMemberOut(
+                user_id=member.user_id,
+                joined_at=member.joined_at,
+                roles=sorted(
+                    (RoleOut.model_validate(mr.role) for mr in member.member_roles),
+                    key=lambda role: role.position,
+                ),
+            )
+            for member in members
+        ]
+    }
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -27,13 +27,13 @@ def published(monkeypatch):
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _grant(db: Session, role_id: str, perms: int):
@@ -129,7 +129,7 @@ def test_the_kicked_member_can_come_back_with_a_new_invitation(
 
     invite = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
     assert invite.status_code == 201
-    code = invite.json()["code"]
+    code = invite.json()["data"]["code"]
     res = client.post(f"/invites/{code}/accept", headers={"X-User-Id": str(target)})
 
     assert res.status_code == 200

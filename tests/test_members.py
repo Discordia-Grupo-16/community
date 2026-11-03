@@ -18,13 +18,13 @@ def silence_bus(monkeypatch):
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _join(db: Session, server_id: str, user_id: uuid.UUID):
@@ -67,7 +67,7 @@ def test_lists_the_owner_as_a_member(client: TestClient, auth_headers: dict):
     res = _get(client, auth_headers, server_id)
 
     assert res.status_code == 200
-    assert [m["user_id"] for m in res.json()] == [str(OWNER)]
+    assert [m["user_id"] for m in res.json()["data"]] == [str(OWNER)]
 
 
 def test_lists_every_member_with_the_roles_they_have(
@@ -78,7 +78,7 @@ def test_lists_every_member_with_the_roles_they_have(
     other = uuid.uuid4()
     _give(db, server_id, other, role_id)
 
-    body = _get(client, auth_headers, server_id).json()
+    body = _get(client, auth_headers, server_id).json()["data"]
 
     by_user = {m["user_id"]: m for m in body}
     assert [r["name"] for r in by_user[str(other)]["roles"]] == ["Moderador"]
@@ -93,7 +93,7 @@ def test_a_member_without_roles_comes_back_with_an_empty_list(
     other = uuid.uuid4()
     _join(db, server_id, other)
 
-    body = _get(client, auth_headers, server_id).json()
+    body = _get(client, auth_headers, server_id).json()["data"]
 
     by_user = {m["user_id"]: m for m in body}
     assert by_user[str(other)]["roles"] == []
@@ -113,7 +113,7 @@ def test_the_roles_of_a_member_come_ordered_by_position(
     _give(db, server_id, other, high)
     _give(db, server_id, other, low)
 
-    body = _get(client, auth_headers, server_id).json()
+    body = _get(client, auth_headers, server_id).json()["data"]
 
     by_user = {m["user_id"]: m for m in body}
     assert [r["name"] for r in by_user[str(other)]["roles"]] == ["Novato", "Admin"]
@@ -154,7 +154,7 @@ def test_does_not_leak_the_members_of_another_server(
     intruder = uuid.uuid4()
     _join(db, theirs, intruder)
 
-    body = _get(client, auth_headers, mine).json()
+    body = _get(client, auth_headers, mine).json()["data"]
 
     assert str(intruder) not in [m["user_id"] for m in body]
 
@@ -166,6 +166,6 @@ def test_does_not_expose_the_membership_row_id_nor_identity_data(
     # asignación se dirigen por `user_id`. Y el nombre es de `identity`.
     server_id = _server(client, auth_headers)
 
-    member = _get(client, auth_headers, server_id).json()[0]
+    member = _get(client, auth_headers, server_id).json()["data"][0]
 
     assert set(member) == {"user_id", "joined_at", "roles"}

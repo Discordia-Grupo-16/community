@@ -21,7 +21,7 @@ def published(monkeypatch):
 def _create_server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _create_role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
@@ -31,7 +31,7 @@ def _create_role(client: TestClient, headers: dict, server_id: str, name: str) -
     """
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _join(db: Session, server_id: str, user_id: uuid.UUID, role_id: str | None = None):
@@ -80,7 +80,7 @@ def test_the_owner_can_set_the_permissions_of_a_role(
     )
 
     assert res.status_code == 200
-    body = res.json()
+    body = res.json()["data"]
     assert body["permissions"] == permissions.VIEW_CHANNEL | permissions.SEND_MESSAGES
     assert sorted(body["permission_names"]) == ["SEND_MESSAGES", "VIEW_CHANNEL"]
 
@@ -139,7 +139,7 @@ def test_permissions_can_be_cleared(client: TestClient, auth_headers: dict, publ
     )
 
     assert res.status_code == 200
-    assert res.json()["permissions"] == permissions.NONE
+    assert res.json()["data"]["permissions"] == permissions.NONE
 
 
 def test_an_unknown_permission_is_rejected(client: TestClient, auth_headers: dict, published: list):

@@ -26,7 +26,7 @@ def published(monkeypatch):
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
@@ -36,7 +36,7 @@ def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
     """
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _grant(db: Session, role_id: str, perms: int):
@@ -126,7 +126,7 @@ def test_the_banned_member_cannot_come_back_with_an_invitation(
     # faltaba era algo que escribiera en ella.
     server_id = _server(client, auth_headers)
     invite = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
-    code = invite.json()["code"]
+    code = invite.json()["data"]["code"]
     target = uuid.uuid4()
     _join(db, server_id, target)
     _ban(client, auth_headers, server_id, target)

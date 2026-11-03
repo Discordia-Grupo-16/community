@@ -22,7 +22,7 @@ def owner() -> dict:
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _member_with(db: Session, server_id: str, user_id: uuid.UUID, perms: int):
@@ -42,7 +42,7 @@ def _member_with(db: Session, server_id: str, user_id: uuid.UUID, perms: int):
 def test_the_owner_gets_every_permission(client: TestClient, owner: dict):
     server_id = _server(client, owner)
 
-    body = client.get(f"/servers/{server_id}", headers=owner).json()
+    body = client.get(f"/servers/{server_id}", headers=owner).json()["data"]
 
     assert body["my_permissions"] == permissions.ALL
     assert "ADMINISTRATOR" in body["my_permission_names"]
@@ -53,7 +53,7 @@ def test_creating_a_server_already_answers_with_the_permissions(client: TestClie
     # own id, which is the check this field exists to replace.
     res = client.post("/servers/", data={"name": "Test Server"}, headers=owner)
 
-    assert res.json()["my_permissions"] == permissions.ALL
+    assert res.json()["data"]["my_permissions"] == permissions.ALL
 
 
 def test_a_member_gets_what_their_roles_grant(
@@ -63,7 +63,7 @@ def test_a_member_gets_what_their_roles_grant(
     granted = permissions.VIEW_CHANNEL | permissions.SEND_MESSAGES
     _member_with(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), granted)
 
-    body = client.get(f"/servers/{server_id}", headers=auth_headers).json()
+    body = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"]
 
     assert body["my_permissions"] == granted
     assert sorted(body["my_permission_names"]) == ["SEND_MESSAGES", "VIEW_CHANNEL"]
@@ -80,7 +80,7 @@ def test_a_member_without_roles_gets_nothing(
     )
     db.flush()
 
-    body = client.get(f"/servers/{server_id}", headers=auth_headers).json()
+    body = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"]
 
     assert body["my_permissions"] == permissions.NONE
     assert body["my_permission_names"] == []
@@ -94,7 +94,7 @@ def test_administrator_arrives_expanded(
     server_id = _server(client, owner)
     _member_with(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), permissions.ADMINISTRATOR)
 
-    body = client.get(f"/servers/{server_id}", headers=auth_headers).json()
+    body = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"]
 
     assert body["my_permissions"] == permissions.ALL
 
@@ -105,8 +105,8 @@ def test_each_caller_sees_their_own_permissions(
     server_id = _server(client, owner)
     _member_with(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), permissions.VIEW_CHANNEL)
 
-    mine = client.get(f"/servers/{server_id}", headers=auth_headers).json()
-    theirs = client.get(f"/servers/{server_id}", headers=owner).json()
+    mine = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"]
+    theirs = client.get(f"/servers/{server_id}", headers=owner).json()["data"]
 
     assert mine["my_permissions"] == permissions.VIEW_CHANNEL
     assert theirs["my_permissions"] == permissions.ALL
@@ -118,7 +118,7 @@ def test_the_server_list_also_carries_them(
     server_id = _server(client, owner)
     _member_with(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), permissions.VIEW_CHANNEL)
 
-    listed = client.get("/servers/", headers=auth_headers).json()
+    listed = client.get("/servers/", headers=auth_headers).json()["data"]
 
     mine = [s for s in listed if s["id"] == server_id]
     assert mine and mine[0]["my_permissions"] == permissions.VIEW_CHANNEL
@@ -132,7 +132,7 @@ def test_the_permissions_travel_with_the_hidden_channels(
     server_id = _server(client, owner)
     _member_with(db, server_id, uuid.UUID(auth_headers["X-User-Id"]), permissions.SEND_MESSAGES)
 
-    body = client.get(f"/servers/{server_id}", headers=auth_headers).json()
+    body = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"]
 
     assert body["channels"] == []
     assert body["my_permissions"] == permissions.SEND_MESSAGES
@@ -152,12 +152,27 @@ def _server_out_routes() -> list[tuple[str, str]]:
 
     from app.main import app
 
+    def _get_args(model) -> tuple:
+        # Python built-in generics: list[X]
+        args = getattr(model, "__args__", None)
+        if args:
+            return args
+        # Pydantic v2 generic models: DataResponse[X]
+        meta = getattr(model, "__pydantic_generic_metadata__", None)
+        if meta:
+            return meta.get("args", ())
+        return ()
+
+    def _has_server_out(model) -> bool:
+        if model is ServerOut:
+            return True
+        return any(_has_server_out(arg) for arg in _get_args(model))
+
     found = []
     for route in app.routes:
         if not isinstance(route, APIRoute) or route.response_model is None:
             continue
-        model = route.response_model
-        if model is ServerOut or getattr(model, "__args__", ()) == (ServerOut,):
+        if _has_server_out(route.response_model):
             for method in route.methods - {"HEAD", "OPTIONS"}:
                 found.append((method, route.path))
     return sorted(found)
@@ -178,16 +193,16 @@ def test_every_server_out_route_resolves_the_permissions(client: TestClient, aut
     # devolvería NONE, que es el default del schema.
     created = client.post("/servers/", data={"name": "Test Server"}, headers=auth_headers)
     assert created.status_code == 201
-    server_id = created.json()["id"]
+    server_id = created.json()["data"]["id"]
 
-    assert created.json()["my_permissions"] == permissions.ALL
+    assert created.json()["data"]["my_permissions"] == permissions.ALL
 
     listed = client.get("/servers/", headers=auth_headers)
     assert listed.status_code == 200
-    mine = [s for s in listed.json() if s["id"] == server_id]
+    mine = [s for s in listed.json()["data"] if s["id"] == server_id]
     assert len(mine) == 1
     assert mine[0]["my_permissions"] == permissions.ALL
 
     one = client.get(f"/servers/{server_id}", headers=auth_headers)
     assert one.status_code == 200
-    assert one.json()["my_permissions"] == permissions.ALL
+    assert one.json()["data"]["my_permissions"] == permissions.ALL

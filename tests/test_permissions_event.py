@@ -131,9 +131,9 @@ def test_joining_by_invitation_publishes_the_new_member_permissions(
     client: TestClient, auth_headers: dict, published: list
 ):
     created = client.post("/servers/", data={"name": "Test Server"}, headers=auth_headers)
-    server_id = created.json()["id"]
+    server_id = created.json()["data"]["id"]
     invite = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
-    code = invite.json()["code"]
+    code = invite.json()["data"]["code"]
 
     newcomer = {"X-User-Id": str(uuid.uuid4())}
     published.clear()

@@ -19,24 +19,24 @@ def silence_bus(monkeypatch):
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _roles(client: TestClient, headers: dict, server_id: str) -> list[dict]:
     res = client.get(f"/servers/{server_id}/roles/", headers=headers)
     assert res.status_code == 200
-    return res.json()
+    return res.json()["data"]
 
 
 def _join_by_invite(client: TestClient, server_id: str, owner: dict, newcomer: dict) -> str:
     invite = client.post(f"/servers/{server_id}/invitations/", headers=owner)
-    code = invite.json()["code"]
+    code = invite.json()["data"]["code"]
     res = client.post(f"/invites/{code}/accept", headers=newcomer)
     assert res.status_code == 200
     return code
@@ -97,7 +97,7 @@ def test_the_creator_also_has_the_default_role(client: TestClient, auth_headers:
 
     res = client.get(f"/servers/{server_id}/members/", headers=auth_headers)
 
-    member = res.json()[0]
+    member = res.json()["data"][0]
     assert [r["name"] for r in member["roles"]] == [permissions.DEFAULT_ROLE_NAME]
 
 
@@ -113,7 +113,7 @@ def test_joining_by_invitation_assigns_the_default_role(
     _join_by_invite(client, server_id, auth_headers, newcomer)
 
     res = client.get(f"/servers/{server_id}/members/", headers=auth_headers)
-    by_user = {m["user_id"]: m for m in res.json()}
+    by_user = {m["user_id"]: m for m in res.json()["data"]}
     assert [r["name"] for r in by_user[newcomer["X-User-Id"]]["roles"]] == [
         permissions.DEFAULT_ROLE_NAME
     ]
@@ -129,8 +129,8 @@ def test_a_newcomer_can_see_the_channels_right_away(client: TestClient, auth_hea
     res = client.get(f"/servers/{server_id}", headers=newcomer)
 
     assert res.status_code == 200
-    assert len(res.json()["channels"]) == 2
-    assert res.json()["my_permissions"] == permissions.DEFAULT_ROLE_PERMISSIONS
+    assert len(res.json()["data"]["channels"]) == 2
+    assert res.json()["data"]["my_permissions"] == permissions.DEFAULT_ROLE_PERMISSIONS
 
 
 def test_a_server_without_a_default_role_assigns_nothing(
@@ -147,7 +147,7 @@ def test_a_server_without_a_default_role_assigns_nothing(
     _join_by_invite(client, server_id, auth_headers, newcomer)
 
     res = client.get(f"/servers/{server_id}/members/", headers=auth_headers)
-    by_user = {m["user_id"]: m for m in res.json()}
+    by_user = {m["user_id"]: m for m in res.json()["data"]}
     assert by_user[newcomer["X-User-Id"]]["roles"] == []
 
 
@@ -193,7 +193,7 @@ def test_the_new_default_is_the_one_that_a_newcomer_receives(
     _join_by_invite(client, server_id, auth_headers, newcomer)
 
     res = client.get(f"/servers/{server_id}/members/", headers=auth_headers)
-    by_user = {m["user_id"]: m for m in res.json()}
+    by_user = {m["user_id"]: m for m in res.json()["data"]}
     assert [r["name"] for r in by_user[newcomer["X-User-Id"]]["roles"]] == ["Miembro"]
 
 
@@ -253,8 +253,8 @@ def test_the_default_role_can_be_edited(client: TestClient, auth_headers: dict, 
     )
 
     assert res.status_code == 200
-    assert res.json()["permission_names"] == ["VIEW_CHANNEL"]
-    assert res.json()["is_default"] is True
+    assert res.json()["data"]["permission_names"] == ["VIEW_CHANNEL"]
+    assert res.json()["data"]["is_default"] is True
 
 
 def test_editing_the_default_role_changes_what_newcomers_get(
@@ -272,4 +272,4 @@ def test_editing_the_default_role_changes_what_newcomers_get(
     _join_by_invite(client, server_id, auth_headers, newcomer)
 
     res = client.get(f"/servers/{server_id}", headers=newcomer)
-    assert res.json()["my_permissions"] == permissions.VIEW_CHANNEL
+    assert res.json()["data"]["my_permissions"] == permissions.VIEW_CHANNEL

@@ -29,13 +29,13 @@ def published(monkeypatch):
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _grant(db: Session, role_id: str, perms: int):
@@ -131,7 +131,7 @@ def test_the_unbanned_user_can_join_with_a_valid_invitation(
     server_id = _server(client, auth_headers)
     invite = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
     assert invite.status_code == 201
-    code = invite.json()["code"]
+    code = invite.json()["data"]["code"]
     target = uuid.uuid4()
     _banned(db, server_id, target, OWNER)
     target_headers = {"X-User-Id": str(target)}
@@ -319,7 +319,7 @@ def test_lists_the_bans_of_the_server(
     res = _list(client, auth_headers, server_id)
 
     assert res.status_code == 200
-    bans = {ban["user_id"]: ban for ban in res.json()}
+    bans = {ban["user_id"]: ban for ban in res.json()["data"]}
     assert set(bans) == {str(spammer), str(troll)}
     # No row id: the endpoints are addressed by `user_id`.
     assert set(bans[str(spammer)]) == {"user_id", "banned_by", "reason", "created_at"}
@@ -340,7 +340,7 @@ def test_the_list_is_newest_first(
 
     res = _list(client, auth_headers, server_id)
 
-    assert [ban["user_id"] for ban in res.json()] == [str(newer), str(older)]
+    assert [ban["user_id"] for ban in res.json()["data"]] == [str(newer), str(older)]
 
 
 def test_the_list_only_has_this_server(
@@ -354,7 +354,7 @@ def test_the_list_only_has_this_server(
 
     res = _list(client, auth_headers, one)
 
-    assert [ban["user_id"] for ban in res.json()] == [str(here)]
+    assert [ban["user_id"] for ban in res.json()["data"]] == [str(here)]
 
 
 def test_an_empty_list_is_200(client: TestClient, auth_headers: dict, published: list):
@@ -363,7 +363,7 @@ def test_an_empty_list_is_200(client: TestClient, auth_headers: dict, published:
     res = _list(client, auth_headers, server_id)
 
     assert res.status_code == 200
-    assert res.json() == []
+    assert res.json()["data"] == []
 
 
 def test_listing_requires_ban_members(client: TestClient, db: Session, published: list):
@@ -396,7 +396,7 @@ def test_administrator_can_list_and_revoke(client: TestClient, db: Session, publ
     revoked = _revoke(client, headers, server_id, target)
 
     assert listed.status_code == 200
-    assert [ban["user_id"] for ban in listed.json()] == [str(target)]
+    assert [ban["user_id"] for ban in listed.json()["data"]] == [str(target)]
     assert revoked.status_code == 204
 
 
