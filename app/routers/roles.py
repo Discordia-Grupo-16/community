@@ -8,7 +8,7 @@ from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.rabbitmq import publish
-from app.schemas import RoleOut, RolePermissionsUpdate
+from app.schemas import DataResponse, RoleOut, RolePermissionsUpdate
 
 router = APIRouter(prefix="/servers/{server_id}/roles", tags=["roles"])
 
@@ -111,7 +111,7 @@ def _make_room_at_the_bottom(db: Session, server_id: uuid.UUID) -> int:
     return lowest + 1
 
 
-@router.post("/", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=DataResponse[RoleOut], status_code=status.HTTP_201_CREATED)
 def create_role(
     server_id: uuid.UUID,
     name: str = Form(...),
@@ -146,10 +146,10 @@ def create_role(
     db.add(role)
     db.commit()
     db.refresh(role)
-    return role
+    return {"data": role}
 
 
-@router.patch("/{role_id}", response_model=RoleOut)
+@router.patch("/{role_id}", response_model=DataResponse[RoleOut])
 def update_role_permissions(
     server_id: uuid.UUID,
     role_id: uuid.UUID,
@@ -241,7 +241,7 @@ def update_role_permissions(
             x_correlation_id,
         )
 
-    return role
+    return {"data": role}
 
 
 def _member_or_404(db: Session, server_id: uuid.UUID, user_id: uuid.UUID):
@@ -431,7 +431,7 @@ def set_default_role(
     db.commit()
 
 
-@router.get("/", response_model=list[RoleOut])
+@router.get("/", response_model=DataResponse[list[RoleOut]])
 def list_roles(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -439,9 +439,10 @@ def list_roles(
 ):
     _get_server_or_404(server_id, db)
     _require_member(db, server_id, current_user)
-    return (
+    roles = (
         db.query(models.Role)
         .filter(models.Role.server_id == server_id)
         .order_by(models.Role.position)
         .all()
     )
+    return {"data": roles}
