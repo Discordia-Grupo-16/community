@@ -80,6 +80,7 @@ HTTP_STATUS_TITLES_ES: dict[int, str] = {
     status.HTTP_404_NOT_FOUND: "No encontrado",
     status.HTTP_405_METHOD_NOT_ALLOWED: "Método no permitido",
     status.HTTP_409_CONFLICT: "Conflicto",
+    status.HTTP_410_GONE: "Recurso eliminado",
     status.HTTP_422_UNPROCESSABLE_ENTITY: "Error de validación",
     status.HTTP_500_INTERNAL_SERVER_ERROR: "Error interno del servidor",
     status.HTTP_502_BAD_GATEWAY: "Puerta de enlace incorrecta",
@@ -95,14 +96,12 @@ def format_pydantic_error(err: dict[str, Any]) -> str:
     field = str(loc[-1]) if loc else ""
     ctx = err.get("ctx", {}) or {}
 
-    # Si es un ValueError lanzado por un validador de dominio, remover el prefijo técnico
     if msg.startswith("Value error, "):
         clean_msg = msg.removeprefix("Value error, ").strip()
         if field and field != "body" and field.lower() not in clean_msg.lower():
             return f"El campo '{field}': {clean_msg}"
         return clean_msg
 
-    # Traducción de tipos de error estándar de Pydantic v2
     if err_type == "missing":
         return f"El campo '{field}' es obligatorio." if field else "Falta un campo obligatorio."
 
@@ -132,10 +131,12 @@ def format_pydantic_error(err: dict[str, Any]) -> str:
     if err_type in ("int_parsing", "int_type"):
         return f"El campo '{field}' debe ser un número entero."
 
+    if err_type == "uuid_parsing":
+        return f"El campo '{field}' debe ser un UUID válido."
+
     if err_type in ("bool_parsing", "bool_type"):
         return f"El campo '{field}' debe ser un valor booleano."
 
-    # Fallback genérico limpio
     if field and field != "body":
         return f"El campo '{field}': {msg}"
     return msg or "La petición contiene errores de validación."
