@@ -9,7 +9,7 @@ from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.rabbitmq import publish
-from app.schemas import InvitationOut, MemberOut
+from app.schemas import DataResponse, InvitationOut, MemberOut
 
 router = APIRouter(prefix="/servers/{server_id}/invitations", tags=["invitations"])
 join_router = APIRouter(prefix="/invites", tags=["invitations"])
@@ -38,7 +38,7 @@ def _generate_unique_code(db: Session) -> str:
     raise HTTPException(status_code=500, detail="No se pudo generar un código de invitación único")
 
 
-@router.post("/", response_model=InvitationOut, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=DataResponse[InvitationOut], status_code=status.HTTP_201_CREATED)
 def create_invitation(
     server_id: uuid.UUID,
     expires_in_hours: int | None = Form(None),
@@ -71,10 +71,10 @@ def create_invitation(
     db.add(invitation)
     db.commit()
     db.refresh(invitation)
-    return invitation
+    return {"data": invitation}
 
 
-@router.get("/", response_model=list[InvitationOut])
+@router.get("/", response_model=DataResponse[list[InvitationOut]])
 def list_invitations(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -82,7 +82,8 @@ def list_invitations(
 ):
     server = _get_server_or_404(server_id, db)
     _require_owner(server, current_user)
-    return db.query(models.Invitation).filter(models.Invitation.server_id == server_id).all()
+    invitations = db.query(models.Invitation).filter(models.Invitation.server_id == server_id).all()
+    return {"data": invitations}
 
 
 @router.delete("/{code}", status_code=status.HTTP_204_NO_CONTENT)
@@ -110,7 +111,7 @@ def revoke_invitation(
     db.commit()
 
 
-@join_router.post("/{code}/accept", response_model=MemberOut, status_code=status.HTTP_200_OK)
+@join_router.post("/{code}/accept", response_model=DataResponse[MemberOut], status_code=status.HTTP_200_OK)
 def join_server(
     code: str,
     db: Session = Depends(get_db),
@@ -152,7 +153,7 @@ def join_server(
         .first()
     )
     if existing:
-        return existing
+        return {"data": existing}
 
     # CA 1: join server
     member = models.ServerMember(server_id=invitation.server_id, user_id=current_user)
@@ -183,4 +184,4 @@ def join_server(
         permissions.changed_event(db, server, [current_user]),
         x_correlation_id,
     )
-    return member
+    return {"data": member}
