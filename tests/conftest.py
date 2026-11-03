@@ -44,3 +44,15 @@ def client(db):
 def auth_headers():
     """Headers que simula lo que inyectaría el API Gateway."""
     return {"X-User-Id": "550e8400-e29b-41d4-a716-446655440000"}
+
+
+@pytest.fixture(autouse=True)
+def mock_rabbitmq(monkeypatch):
+    noop = lambda *args, **kwargs: None
+    monkeypatch.setattr("app.rabbitmq.publish", noop)
+    monkeypatch.setattr("app.moderation.publish", noop)
+    for router in ("servers", "channels", "roles", "invitations", "bans", "members"):
+        try:
+            monkeypatch.setattr(f"app.routers.{router}.publish", noop)
+        except AttributeError:
+            pass

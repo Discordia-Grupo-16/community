@@ -8,7 +8,7 @@ from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.rabbitmq import publish
-from app.schemas import ServerOut
+from app.schemas import DataResponse, ServerOut
 
 router = APIRouter(prefix="/servers", tags=["servers"])
 
@@ -62,7 +62,7 @@ def _validate_name(name: str) -> str:
     return name
 
 
-@router.post("/", response_model=ServerOut, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=DataResponse[ServerOut], status_code=status.HTTP_201_CREATED)
 def create_server(
     name: str = Form(...),
     description: str | None = Form(None),
@@ -162,10 +162,10 @@ def create_server(
     # Por el mismo camino que el resto: el creador es el owner, así que la
     # respuesta ya le dice que puede todo y el cliente no tiene que deducirlo
     # comparando `owner_id` con su propio id.
-    return _visible(db, server, current_user)
+    return {"data": _visible(db, server, current_user)}
 
 
-@router.get("/", response_model=list[ServerOut])
+@router.get("/", response_model=DataResponse[list[ServerOut]])
 def list_my_servers(
     with_user: uuid.UUID | None = Query(None, alias="withUser"),
     db: Session = Depends(get_db),
@@ -187,10 +187,10 @@ def list_my_servers(
     # Un chequeo por servidor: son los del usuario, no todos los del sistema. Sin
     # pasar por `_visible` la respuesta saldría con los objetos del ORM crudos y
     # `my_permissions` quedaría en cero para todos (SCRUM-61).
-    return [_visible(db, server, current_user) for server in query.all()]
+    return {"data": [_visible(db, server, current_user) for server in query.all()]}
 
 
-@router.get("/{server_id}", response_model=ServerOut)
+@router.get("/{server_id}", response_model=DataResponse[ServerOut])
 def get_server(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -211,7 +211,7 @@ def get_server(
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
-    return _visible(db, server, current_user)
+    return {"data": _visible(db, server, current_user)}
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
