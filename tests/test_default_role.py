@@ -1,6 +1,5 @@
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -8,12 +7,6 @@ from app import models, permissions
 
 OWNER = uuid.UUID("550e8400-e29b-41d4-a716-446655440000")
 
-
-@pytest.fixture(autouse=True)
-def silence_bus(monkeypatch):
-    monkeypatch.setattr("app.routers.servers.publish", lambda *a, **k: None)
-    monkeypatch.setattr("app.routers.roles.publish", lambda *a, **k: None)
-    monkeypatch.setattr("app.routers.invitations.publish", lambda *a, **k: None)
 
 
 def _server(client: TestClient, headers: dict) -> str:

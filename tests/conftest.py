@@ -1,9 +1,18 @@
+import os
+from collections.abc import Generator
+
+# Tests never talk to RabbitMQ: the publisher is replaced per test via
+# dependency_overrides (see RecordingEventPublisher below).
+# Must run before any `app` import: settings is read once at module load.
+os.environ["EVENT_BUS_ENABLED"] = "false"
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.database import Base, get_db
+from app.events import get_event_publisher
 from app.main import app
 
 TEST_DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/community_test_db"
@@ -46,13 +55,24 @@ def auth_headers():
     return {"X-User-Id": "550e8400-e29b-41d4-a716-446655440000"}
 
 
-@pytest.fixture(autouse=True)
-def mock_rabbitmq(monkeypatch):
-    noop = lambda *args, **kwargs: None
-    monkeypatch.setattr("app.rabbitmq.publish", noop)
-    monkeypatch.setattr("app.moderation.publish", noop)
-    for router in ("servers", "channels", "roles", "invitations", "bans", "members"):
-        try:
-            monkeypatch.setattr(f"app.routers.{router}.publish", noop)
-        except AttributeError:
-            pass
+class RecordingEventPublisher:
+    """Captura los eventos publicados para que los tests puedan asertarlos."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, dict]] = []
+
+    def publish(self, event_type: str, data: dict, correlation_id: str = "") -> None:
+        self.events.append((event_type, data))
+
+
+@pytest.fixture
+def published(client: TestClient) -> Generator[list[tuple[str, dict]], None, None]:
+    """Reemplaza el publisher por un recorder y devuelve su lista de eventos.
+
+    El fixture depende de `client` para que `dependency_overrides` se limpie
+    después del test, pero el llamador usa la lista directamente como antes.
+    """
+    recorder = RecordingEventPublisher()
+    app.dependency_overrides[get_event_publisher] = lambda: recorder
+    yield recorder.events
+    # client teardown limpia dependency_overrides, no hace falta hacerlo acá

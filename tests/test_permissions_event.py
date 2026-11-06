@@ -1,27 +1,9 @@
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import models, permissions
-
-
-@pytest.fixture
-def published(monkeypatch):
-    """Captures what the routers publish, so the tests do not need a broker.
-
-    `publish` swallows every error, so without this a missing event would look
-    exactly like a successful one.
-    """
-    events: list[tuple[str, dict]] = []
-
-    def fake_publish(event_type, data, correlation_id=""):
-        events.append((event_type, data))
-
-    monkeypatch.setattr("app.routers.servers.publish", fake_publish)
-    monkeypatch.setattr("app.routers.invitations.publish", fake_publish)
-    return events
 
 
 def _of_type(events: list[tuple[str, dict]], event_type: str) -> list[dict]:

@@ -7,16 +7,6 @@ from sqlalchemy.orm import Session
 from app import models, permissions
 
 
-@pytest.fixture
-def published(monkeypatch):
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.routers.roles.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
-    monkeypatch.setattr("app.routers.servers.publish", lambda *a, **k: None)
-    return events
-
 
 def _create_server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.rabbitmq import publish
+from app.events import EventPublisher, get_event_publisher
 from app.schemas import DataResponse, InvitationOut, MemberOut
 
 router = APIRouter(prefix="/servers/{server_id}/invitations", tags=["invitations"])
@@ -117,6 +117,7 @@ def join_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     invitation = db.query(models.Invitation).filter(models.Invitation.code == code).first()
 
@@ -170,7 +171,7 @@ def join_server(
     invitation.uses += 1
     db.commit()
     db.refresh(member)
-    publish(
+    publisher.publish(
         "community.member.joined",
         {"serverId": str(invitation.server_id), "userId": str(current_user)},
         x_correlation_id,
@@ -179,7 +180,7 @@ def join_server(
     # defecto (SCRUM-63). Se publica igual: `chat` necesita el bitmask desde el
     # primer momento, y no tenerlo no es lo mismo que tenerlo en cero.
     server = _get_server_or_404(invitation.server_id, db)
-    publish(
+    publisher.publish(
         permissions.CHANGED_EVENT,
         permissions.changed_event(db, server, [current_user]),
         x_correlation_id,

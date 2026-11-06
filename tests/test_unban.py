@@ -14,17 +14,6 @@ NO_PERMISSION_TO_LIST = "No tenés permiso para ver los baneos de este servidor"
 NO_PERMISSION_TO_REVOKE = "No tenés permiso para revocar baneos en este servidor"
 
 
-@pytest.fixture
-def published(monkeypatch):
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.moderation.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
-    for router in ("servers", "roles", "invitations"):
-        monkeypatch.setattr(f"app.routers.{router}.publish", lambda *a, **k: None)
-    return events
-
 
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
@@ -196,6 +185,7 @@ def test_revoking_publishes_nothing(
     target = uuid.uuid4()
     _banned(db, server_id, target, OWNER)
 
+    published.clear()
     res = _revoke(client, auth_headers, server_id, target)
 
     assert res.status_code == 204

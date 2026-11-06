@@ -12,17 +12,6 @@ NO_PERMISSION = "No tenés permiso para expulsar miembros de este servidor"
 HIERARCHY = "No podés moderar a un miembro con jerarquía igual o superior a la tuya"
 
 
-@pytest.fixture
-def published(monkeypatch):
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.moderation.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
-    for router in ("servers", "roles", "invitations"):
-        monkeypatch.setattr(f"app.routers.{router}.publish", lambda *a, **k: None)
-    return events
-
 
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
@@ -102,6 +91,7 @@ def test_kicking_publishes_member_left_with_reason_kicked(
     target = uuid.uuid4()
     _join(db, server_id, target)
 
+    published.clear()
     _kick(client, auth_headers, server_id, target)
 
     assert published == [
@@ -350,6 +340,7 @@ def test_a_refused_kick_publishes_nothing(client: TestClient, db: Session, publi
     _join(db, server_id, actor)
     _join(db, server_id, target)
 
+    published.clear()
     res = _kick(client, {"X-User-Id": str(actor)}, server_id, target)
 
     assert res.status_code == 403
@@ -387,6 +378,7 @@ def test_leaving_still_works_next_to_the_kick_route(
     member = uuid.uuid4()
     _join(db, server_id, member)
 
+    published.clear()
     res = client.delete(f"/servers/{server_id}/members/me", headers={"X-User-Id": str(member)})
 
     assert res.status_code == 204

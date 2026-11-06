@@ -7,11 +7,6 @@ from sqlalchemy.orm import Session
 from app import models, permissions
 
 
-@pytest.fixture(autouse=True)
-def _silence_bus(monkeypatch):
-    for router in ("servers", "channels", "roles", "invitations"):
-        monkeypatch.setattr(f"app.routers.{router}.publish", lambda *a, **k: None)
-
 
 @pytest.fixture
 def owner() -> dict:

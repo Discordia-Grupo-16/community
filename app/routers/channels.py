@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
-from app.rabbitmq import publish
+from app.events import EventPublisher, get_event_publisher
 from app.schemas import ChannelOut, DataResponse
 
 router = APIRouter(prefix="/servers/{server_id}/channels", tags=["channels"])
@@ -99,6 +99,7 @@ def create_channel(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     name = name.strip()
     if not name:
@@ -138,7 +139,7 @@ def create_channel(
     db.add(channel)
     db.commit()
     db.refresh(channel)
-    publish(
+    publisher.publish(
         "community.channel.created",
         {
             "channelId": str(channel.id),
@@ -160,6 +161,7 @@ def update_channel(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
@@ -194,7 +196,7 @@ def update_channel(
 
     db.commit()
     db.refresh(channel)
-    publish(
+    publisher.publish(
         "community.channel.updated",
         {
             "channelId": str(channel_id),
@@ -214,13 +216,14 @@ def delete_channel(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
     channel = _get_channel_or_404(channel_id, server_id, db)
     db.delete(channel)
     db.commit()
-    publish(
+    publisher.publish(
         "community.channel.deleted",
         {"channelId": str(channel_id), "serverId": str(server_id)},
         x_correlation_id,

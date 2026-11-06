@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.rabbitmq import publish
+from app.events import EventPublisher, get_event_publisher
 from app.schemas import DataResponse, ServerOut
 
 router = APIRouter(prefix="/servers", tags=["servers"])
@@ -70,6 +70,7 @@ def create_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     # CA 2: validar nombre
     name = _validate_name(name)
@@ -121,17 +122,17 @@ def create_server(
 
     db.commit()
     db.refresh(server)
-    publish(
+    publisher.publish(
         "community.server.created",
         {"serverId": str(server.id), "name": name, "ownerId": str(current_user)},
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.member.joined",
         {"serverId": str(server.id), "userId": str(current_user)},
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.channel.created",
         {
             "channelId": str(general_id),
@@ -141,7 +142,7 @@ def create_server(
         },
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.channel.created",
         {
             "channelId": str(voz_id),
@@ -154,7 +155,7 @@ def create_server(
     # Después de member.joined: primero existe la membresía y después se le
     # fijan los permisos. El owner los tiene todos sin depender de ningún rol,
     # así que `chat` ya lo sabe sin tener que conocer esa regla.
-    publish(
+    publisher.publish(
         permissions.CHANGED_EVENT,
         permissions.changed_event(db, server, [current_user]),
         x_correlation_id,
@@ -235,6 +236,7 @@ def leave_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = db.query(models.Server).filter(models.Server.id == server_id).first()
     if not server:
@@ -264,5 +266,5 @@ def leave_server(
     # (D3): el baneo y la expulsión reutilizan este evento en vez de publicar
     # uno nuevo.
     moderation.announce_member_left(
-        server_id, current_user, moderation.REASON_LEFT, x_correlation_id
+        server_id, current_user, moderation.REASON_LEFT, x_correlation_id, publisher
     )

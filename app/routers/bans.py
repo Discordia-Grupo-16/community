@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
+from app.events import EventPublisher, get_event_publisher
 from app.schemas import BanOut, DataResponse
 
 router = APIRouter(prefix="/servers/{server_id}/bans", tags=["bans"])
@@ -105,6 +106,7 @@ def ban_member(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     """Banea a un miembro del servidor (SCRUM-69).
 
@@ -175,4 +177,4 @@ def ban_member(
         db.rollback()
         return
 
-    moderation.announce_member_left(server_id, user_id, moderation.REASON_BANNED, x_correlation_id)
+    moderation.announce_member_left(server_id, user_id, moderation.REASON_BANNED, x_correlation_id, publisher)

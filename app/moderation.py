@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app import models, permissions
 from app.dependencies import require_permission
-from app.rabbitmq import publish
+from app.events import EventPublisher
 
 #: Los valores que puede tomar el `reason` de community.member.left (D3 del
 #: plan del sprint). El baneo y la expulsión reutilizan ese evento en vez de
@@ -68,14 +68,18 @@ def authorize_removal(
 
 
 def announce_member_left(
-    server_id: uuid.UUID, user_id: uuid.UUID, reason: str, correlation_id: str
+    server_id: uuid.UUID,
+    user_id: uuid.UUID,
+    reason: str,
+    correlation_id: str,
+    publisher: EventPublisher,
 ) -> None:
     """Publica community.member.left con su motivo.
 
     Después del commit, como el resto: un evento de algo que todavía podría
     fallar es peor que uno que llega tarde.
     """
-    publish(
+    publisher.publish(
         MEMBER_LEFT_EVENT,
         {"serverId": str(server_id), "userId": str(user_id), "reason": reason},
         correlation_id,

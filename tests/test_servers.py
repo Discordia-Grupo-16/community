@@ -227,24 +227,20 @@ def test_leave_server_removes_membership(client: TestClient, auth_headers: dict,
     assert still_member is None
 
 
-def test_leave_server_announces_the_reason(client: TestClient, auth_headers: dict, db, monkeypatch):
+def test_leave_server_announces_the_reason(client: TestClient, auth_headers: dict, db, published: list):
     import uuid as uuid_mod
 
     from app import models as m
 
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.moderation.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
     server_id = _create_server(client, auth_headers, "Reason Test")
     other_id = uuid_mod.uuid4()
     db.add(m.ServerMember(server_id=uuid_mod.UUID(server_id), user_id=other_id))
     db.commit()
 
+    published.clear()
     client.delete(f"/servers/{server_id}/members/me", headers={"X-User-Id": str(other_id)})
 
-    assert events == [
+    assert published == [
         (
             "community.member.left",
             {"serverId": server_id, "userId": str(other_id), "reason": "left"},

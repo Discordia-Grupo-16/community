@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.events import EventPublisher, get_event_publisher
 from app.schemas import DataResponse, RoleOut, ServerMemberOut
 
 router = APIRouter(prefix="/servers/{server_id}/members", tags=["members"])
@@ -70,6 +71,7 @@ def kick_member(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     """Kicks a member out of the server (SCRUM-68).
 
@@ -99,4 +101,4 @@ def kick_member(
     db.delete(member)
     db.commit()
 
-    moderation.announce_member_left(server_id, user_id, moderation.REASON_KICKED, x_correlation_id)
+    moderation.announce_member_left(server_id, user_id, moderation.REASON_KICKED, x_correlation_id, publisher)

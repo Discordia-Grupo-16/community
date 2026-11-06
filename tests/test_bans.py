@@ -11,18 +11,6 @@ from app.routers import bans
 OWNER = uuid.UUID("550e8400-e29b-41d4-a716-446655440000")
 
 
-@pytest.fixture
-def published(monkeypatch):
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.moderation.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
-    for router in ("servers", "roles", "invitations"):
-        monkeypatch.setattr(f"app.routers.{router}.publish", lambda *a, **k: None)
-    return events
-
-
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
@@ -105,6 +93,7 @@ def test_banning_publishes_member_left_with_the_reason(
     target = uuid.uuid4()
     _join(db, server_id, target)
 
+    published.clear()
     _ban(client, auth_headers, server_id, target)
 
     assert published == [
