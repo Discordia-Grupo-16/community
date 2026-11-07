@@ -101,4 +101,6 @@ def kick_member(
     db.delete(member)
     db.commit()
 
-    moderation.announce_member_left(server_id, user_id, moderation.REASON_KICKED, x_correlation_id, publisher)
+    moderation.announce_member_left(
+        server_id, user_id, moderation.REASON_KICKED, x_correlation_id, publisher
+    )

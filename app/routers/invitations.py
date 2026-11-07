@@ -111,7 +111,9 @@ def revoke_invitation(
     db.commit()
 
 
-@join_router.post("/{code}/accept", response_model=DataResponse[MemberOut], status_code=status.HTTP_200_OK)
+@join_router.post(
+    "/{code}/accept", response_model=DataResponse[MemberOut], status_code=status.HTTP_200_OK
+)
 def join_server(
     code: str,
     db: Session = Depends(get_db),

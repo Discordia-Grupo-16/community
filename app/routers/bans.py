@@ -177,4 +177,6 @@ def ban_member(
         db.rollback()
         return
 
-    moderation.announce_member_left(server_id, user_id, moderation.REASON_BANNED, x_correlation_id, publisher)
+    moderation.announce_member_left(
+        server_id, user_id, moderation.REASON_BANNED, x_correlation_id, publisher
+    )

@@ -227,7 +227,9 @@ def test_leave_server_removes_membership(client: TestClient, auth_headers: dict,
     assert still_member is None
 
 
-def test_leave_server_announces_the_reason(client: TestClient, auth_headers: dict, db, published: list):
+def test_leave_server_announces_the_reason(
+    client: TestClient, auth_headers: dict, db, published: list
+):
     import uuid as uuid_mod
 
     from app import models as m

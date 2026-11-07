@@ -11,7 +11,6 @@ NO_PERMISSION = "No tenés permiso para expulsar miembros de este servidor"
 HIERARCHY = "No podés moderar a un miembro con jerarquía igual o superior a la tuya"
 
 
-
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201

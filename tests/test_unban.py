@@ -13,7 +13,6 @@ NO_PERMISSION_TO_LIST = "No tenés permiso para ver los baneos de este servidor"
 NO_PERMISSION_TO_REVOKE = "No tenés permiso para revocar baneos en este servidor"
 
 
-
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201

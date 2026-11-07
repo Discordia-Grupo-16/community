@@ -12,6 +12,7 @@ T = TypeVar("T")
 class DataResponse(BaseModel, Generic[T]):
     data: T
 
+
 # --- Channel ---
 
 
