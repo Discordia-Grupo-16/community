@@ -8,7 +8,6 @@ from app import models, permissions
 from app.schemas import ServerOut
 
 
-
 @pytest.fixture
 def owner() -> dict:
     return {"X-User-Id": str(uuid.uuid4())}

@@ -1,11 +1,9 @@
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import models, permissions
-
 
 
 def _create_server(client: TestClient, headers: dict) -> str:

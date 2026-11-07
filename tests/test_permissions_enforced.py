@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from app import models, permissions
 
 
-
 @pytest.fixture
 def owner() -> dict:
     return {"X-User-Id": str(uuid.uuid4())}
