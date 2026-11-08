@@ -90,7 +90,7 @@ Cada operación que modifica estado publica un evento al exchange `discordia.eve
 | `community.channel.updated` | Se edita un canal |
 | `community.channel.deleted` | Se elimina un canal |
 
-Si RabbitMQ no está disponible al momento del publish, el servicio loguea el error y continúa — la operación HTTP no falla.
+El servicio no arranca si RabbitMQ no está disponible: `connect()` falla en el lifespan. El `restart: unless-stopped` del docker-compose recupera el contenedor cuando el broker levanta.
 
 Para ver los eventos en tiempo real, creá una cola en `http://localhost:15672`, bindeala al exchange `discordia.events` con routing key `#` y usá Get Messages.
 
