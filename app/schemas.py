@@ -52,6 +52,7 @@ class ServerOut(BaseModel):
     description: str | None
     owner_id: uuid.UUID
     avatar_url: str | None
+    banner_url: str | None
     created_at: datetime
     channels: list[ChannelOut] = []
 
