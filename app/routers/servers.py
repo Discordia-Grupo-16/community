@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app import models, moderation, permissions
 from app.database import get_db
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
 from app.schemas import DataResponse, ServerOut
 
@@ -163,6 +163,54 @@ def create_server(
     # Por el mismo camino que el resto: el creador es el owner, así que la
     # respuesta ya le dice que puede todo y el cliente no tiene que deducirlo
     # comparando `owner_id` con su propio id.
+    return {"data": _visible(db, server, current_user)}
+
+
+@router.patch("/{server_id}", response_model=DataResponse[ServerOut])
+def update_server(
+    server_id: uuid.UUID,
+    name: str | None = Form(None),
+    description: str | None = Form(None),
+    icon: UploadFile | None = File(None),
+    banner: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
+):
+    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    if not server:
+        raise HTTPException(status_code=404, detail="Servidor no encontrado")
+
+    require_permission(
+        db,
+        server,
+        current_user,
+        permissions.MANAGE_SERVER,
+        "No tenés permiso para editar este servidor",
+    )
+
+    if name is not None:
+        server.name = _validate_name(name)
+
+    if description is not None:
+        server.description = description
+
+    if icon and icon.filename:
+        _validate_icon(icon)
+        # avatar_url: almacenamiento real pendiente (S3/Cloudinary - tarea de infra)
+
+    if banner and banner.filename:
+        _validate_icon(banner)
+        # banner_url: almacenamiento real pendiente (S3/Cloudinary - tarea de infra)
+
+    db.commit()
+    db.refresh(server)
+    publisher.publish(
+        "community.server.updated",
+        {"serverId": str(server.id), "name": server.name},
+        x_correlation_id,
+    )
     return {"data": _visible(db, server, current_user)}
 
 
