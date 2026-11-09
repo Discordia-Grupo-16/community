@@ -1,8 +1,7 @@
 from fastapi import FastAPI
 
-from app.domains.staff.routers import router as staff_router
-
 from app.core.error import setup_exception_handlers
+from app.domains.staff.routers import router as staff_router
 from app.routers import bans, channels, members, roles, servers
 from app.routers.invitations import join_router as invitations_join_router
 from app.routers.invitations import router as invitations_router
