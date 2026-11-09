@@ -106,9 +106,7 @@ def test_staff_server_without_extra_members_has_member_count_one(
     assert servers[0]["memberCount"] == 1
 
 
-def test_staff_server_list_orders_by_created_at_desc(
-    staff_client: TestClient, auth_headers: dict
-):
+def test_staff_server_list_orders_by_created_at_desc(staff_client: TestClient, auth_headers: dict):
     prefix = f"Created order {uuid.uuid4()}"
     older_id = _create_server(staff_client, auth_headers, f"{prefix} older")
     newer_id = _create_server(staff_client, auth_headers, f"{prefix} newer")
