@@ -10,7 +10,6 @@ from app.domains.staff.repositories import AdminServerRepository
 from app.domains.staff.schemas import AdminServerListResponse
 from app.domains.staff.services import AdminServerService
 
-# Se asume que este router se montará en el main.py de este microservicio/repositorio
 router = APIRouter(
     prefix="/admin/servers",
     tags=["Admin Servers"],
