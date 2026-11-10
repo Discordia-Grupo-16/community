@@ -1,4 +1,5 @@
 import uuid
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -178,6 +179,7 @@ def test_every_server_out_route_is_covered_by_this_file():
     assert _server_out_routes() == [
         ("GET", "/servers/"),
         ("GET", "/servers/{server_id}"),
+        ("PATCH", "/servers/{server_id}"),
         ("POST", "/servers/"),
     ]
 
@@ -200,3 +202,13 @@ def test_every_server_out_route_resolves_the_permissions(client: TestClient, aut
     one = client.get(f"/servers/{server_id}", headers=auth_headers)
     assert one.status_code == 200
     assert one.json()["data"]["my_permissions"] == permissions.ALL
+
+    with patch("app.routers.servers.cloudinary.uploader.upload") as mock_upload:
+        mock_upload.return_value = {"secure_url": "https://res.cloudinary.com/fake/icon.png"}
+        patched = client.patch(
+            f"/servers/{server_id}",
+            data={"name": "Renamed"},
+            headers=auth_headers,
+        )
+    assert patched.status_code == 200
+    assert patched.json()["data"]["my_permissions"] == permissions.ALL
