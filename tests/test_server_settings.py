@@ -1,5 +1,6 @@
 import io
 import uuid
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -65,23 +66,29 @@ def test_update_name_and_description_together(client: TestClient, auth_headers: 
 def test_update_with_valid_icon(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     icon = io.BytesIO(b"\x89PNG fake but small")
-    res = client.patch(
-        f"/servers/{server_id}",
-        files={"icon": ("icon.png", icon, "image/png")},
-        headers=auth_headers,
-    )
+    with patch("app.routers.servers.cloudinary.uploader.upload") as mock_upload:
+        mock_upload.return_value = {"secure_url": "https://res.cloudinary.com/fake/icon.png"}
+        res = client.patch(
+            f"/servers/{server_id}",
+            files={"icon": ("icon.png", icon, "image/png")},
+            headers=auth_headers,
+        )
     assert res.status_code == 200
+    assert res.json()["data"]["avatar_url"].startswith("https://res.cloudinary.com/fake/icon.png")
 
 
 def test_update_with_valid_banner(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     banner = io.BytesIO(b"\x89PNG fake banner")
-    res = client.patch(
-        f"/servers/{server_id}",
-        files={"banner": ("banner.png", banner, "image/png")},
-        headers=auth_headers,
-    )
+    with patch("app.routers.servers.cloudinary.uploader.upload") as mock_upload:
+        mock_upload.return_value = {"secure_url": "https://res.cloudinary.com/fake/banner.png"}
+        res = client.patch(
+            f"/servers/{server_id}",
+            files={"banner": ("banner.png", banner, "image/png")},
+            headers=auth_headers,
+        )
     assert res.status_code == 200
+    assert res.json()["data"]["banner_url"].startswith("https://res.cloudinary.com/fake/banner.png")
 
 
 def test_update_response_has_data_envelope(client: TestClient, auth_headers: dict):

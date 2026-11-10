@@ -6,9 +6,9 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.core.error import setup_exception_handlers
-from app.integrations.cloudinary import init_cloudinary
 from app.domains.staff.routers import router as staff_router
 from app.events import BusEventPublisher, DisabledEventPublisher
+from app.integrations.cloudinary import init_cloudinary
 from app.routers import bans, channels, members, roles, servers
 from app.routers.invitations import join_router as invitations_join_router
 from app.routers.invitations import router as invitations_router
