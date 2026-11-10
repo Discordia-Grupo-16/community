@@ -1,5 +1,8 @@
+import asyncio
+import time
 import uuid
 
+import cloudinary.uploader
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,7 +19,7 @@ ALLOWED_ICON_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 MAX_ICON_SIZE_BYTES = 8 * 1024 * 1024  # 8 MB
 
 
-def _validate_icon(icon: UploadFile) -> None:
+def _validate_icon(icon: UploadFile) -> bytes:
     if icon.content_type not in ALLOWED_ICON_TYPES:
         raise HTTPException(
             status_code=422,
@@ -28,7 +31,27 @@ def _validate_icon(icon: UploadFile) -> None:
             status_code=422,
             detail="El ícono no puede superar los 8 MB",
         )
-    icon.file.seek(0)  # resetear para que pueda leerse de nuevo si se necesita
+    return contents
+
+
+async def _upload_image(content: bytes, public_id: str) -> str:
+    try:
+        result = await asyncio.wait_for(
+            asyncio.to_thread(
+                cloudinary.uploader.upload,
+                content,
+                public_id=public_id,
+                overwrite=True,
+                invalidate=True,
+                allowed_formats=["jpg", "jpeg", "png", "gif", "webp"],
+            ),
+            timeout=15.0,
+        )
+        return f"{result.get('secure_url')}?t={int(time.time())}"
+    except TimeoutError:
+        raise HTTPException(status_code=504, detail="La subida de la imagen tardó demasiado.")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Error al subir la imagen a la nube.")
 
 
 def _visible(db: Session, server, current_user: uuid.UUID) -> ServerOut:
@@ -63,7 +86,7 @@ def _validate_name(name: str) -> str:
 
 
 @router.post("/", response_model=DataResponse[ServerOut], status_code=status.HTTP_201_CREATED)
-def create_server(
+async def create_server(
     name: str = Form(...),
     description: str | None = Form(None),
     icon: UploadFile | None = File(None),
@@ -76,14 +99,16 @@ def create_server(
     name = _validate_name(name)
 
     # CA 3: validar ícono si se envió
+    avatar_url = None
     if icon and icon.filename:
-        _validate_icon(icon)
+        content = _validate_icon(icon)
+        avatar_url = await _upload_image(content, f"discordia/servers/{str(uuid.uuid4())}/icon")
 
     server = models.Server(
         name=name,
         description=description,
         owner_id=current_user,
-        # avatar_url: almacenamiento real pendiente (S3/Cloudinary - tarea de infra)
+        avatar_url=avatar_url,
     )
     db.add(server)
     db.flush()
@@ -167,7 +192,7 @@ def create_server(
 
 
 @router.patch("/{server_id}", response_model=DataResponse[ServerOut])
-def update_server(
+async def update_server(
     server_id: uuid.UUID,
     name: str | None = Form(None),
     description: str | None = Form(None),
@@ -197,12 +222,12 @@ def update_server(
         server.description = description
 
     if icon and icon.filename:
-        _validate_icon(icon)
-        # avatar_url: almacenamiento real pendiente (S3/Cloudinary - tarea de infra)
+        content = _validate_icon(icon)
+        server.avatar_url = await _upload_image(content, f"discordia/servers/{server_id}/icon")
 
     if banner and banner.filename:
-        _validate_icon(banner)
-        # banner_url: almacenamiento real pendiente (S3/Cloudinary - tarea de infra)
+        content = _validate_icon(banner)
+        server.banner_url = await _upload_image(content, f"discordia/servers/{server_id}/banner")
 
     db.commit()
     db.refresh(server)
