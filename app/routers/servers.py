@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models, moderation, permissions
+from app import models, moderation, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.events import EventPublisher, get_event_publisher
@@ -221,7 +221,7 @@ def delete_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
     if server.owner_id != current_user:
@@ -238,13 +238,13 @@ def leave_server(
     x_correlation_id: str = Header(default=""),
     publisher: EventPublisher = Depends(get_event_publisher),
 ):
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
     if server.owner_id == current_user:
         raise HTTPException(
-            status_code=400,
+            status_code=409,
             detail="El owner debe transferir la propiedad o eliminar el servidor antes de salir",
         )
 
@@ -260,6 +260,7 @@ def leave_server(
         raise HTTPException(status_code=404, detail="No sos miembro de este servidor")
 
     db.delete(member)
+    transfer = ownership.cancel_on_departure(db, server_id, current_user)
     db.commit()
     # Con `reason`, que el contrato del evento declara desde el CP1 y el código
     # no mandaba. Los tres valores posibles son `left`, `kicked` y `banned`
@@ -268,3 +269,5 @@ def leave_server(
     moderation.announce_member_left(
         server_id, current_user, moderation.REASON_LEFT, x_correlation_id, publisher
     )
+    if transfer is not None:
+        ownership.announce_changed(transfer, x_correlation_id, publisher)

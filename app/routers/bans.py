@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, moderation, permissions
+from app import models, moderation, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
@@ -134,7 +134,7 @@ def ban_member(
             detail=f"El motivo no puede superar los {MAX_REASON_LENGTH} caracteres",
         )
 
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
@@ -164,6 +164,7 @@ def ban_member(
             reason=reason or None,
         )
     )
+    transfer = ownership.cancel_on_departure(db, server_id, user_id)
     try:
         db.commit()
     except IntegrityError:
@@ -180,3 +181,5 @@ def ban_member(
     moderation.announce_member_left(
         server_id, user_id, moderation.REASON_BANNED, x_correlation_id, publisher
     )
+    if transfer is not None:
+        ownership.announce_changed(transfer, x_correlation_id, publisher)
