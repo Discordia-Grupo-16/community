@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.database import get_session
 from app.main import app
-from app.models import ServerMember
+from app.models import Server, ServerMember
 
 
 @pytest.fixture
@@ -54,6 +54,56 @@ def test_admin_server_list_requires_staff_role(staff_client: TestClient):
         response,
         title="Acceso denegado",
         detail="Esta acción requiere el rol de staff de la plataforma.",
+    )
+
+
+def test_staff_can_delete_server(staff_client: TestClient, auth_headers: dict, db):
+    server_id = _create_server(
+        staff_client, auth_headers, f"Staff delete {uuid.uuid4()}"
+    )
+
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert db.get(Server, uuid.UUID(server_id)) is None
+
+
+def test_staff_server_delete_requires_staff_role(
+    staff_client: TestClient, auth_headers: dict, db
+):
+    server_id = _create_server(
+        staff_client, auth_headers, f"Protected staff delete {uuid.uuid4()}"
+    )
+
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}",
+        headers={"X-User-Role": "user"},
+    )
+
+    assert response.status_code == 403
+    _assert_problem_response(
+        response,
+        title="Acceso denegado",
+        detail="Esta acción requiere el rol de staff de la plataforma.",
+    )
+    assert db.get(Server, uuid.UUID(server_id)) is not None
+
+
+def test_staff_cannot_delete_nonexistent_server(staff_client: TestClient):
+    response = staff_client.delete(
+        f"/admin/servers/{uuid.uuid4()}",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 404
+    _assert_problem_response(
+        response,
+        title="Servidor no encontrado",
+        detail="El servidor que intenta eliminar no existe.",
     )
 
 
