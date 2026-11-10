@@ -4,6 +4,8 @@ from app.domains.staff.schemas import (
     AdminServerResponse,
     PaginationMeta,
 )
+from starlette import status
+from app.core.error import ProblemException
 
 
 class AdminServerService:
@@ -34,3 +36,14 @@ class AdminServerService:
             data=data,
             meta=PaginationMeta(total=total, limit=limit, offset=offset),
         )
+
+    def delete_server(self, server_id: str):
+        server = self.repository.get_server_by_id(server_id)
+        if not server:
+            raise ProblemException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                title="Servidor no encontrado",
+                detail="El servidor que intenta eliminar no existe.",
+            )
+        self.repository.delete_server(server)
+        return
