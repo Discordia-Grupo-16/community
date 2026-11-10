@@ -58,9 +58,7 @@ def test_admin_server_list_requires_staff_role(staff_client: TestClient):
 
 
 def test_staff_can_delete_server(staff_client: TestClient, auth_headers: dict, db):
-    server_id = _create_server(
-        staff_client, auth_headers, f"Staff delete {uuid.uuid4()}"
-    )
+    server_id = _create_server(staff_client, auth_headers, f"Staff delete {uuid.uuid4()}")
 
     response = staff_client.delete(
         f"/admin/servers/{server_id}",
@@ -72,12 +70,8 @@ def test_staff_can_delete_server(staff_client: TestClient, auth_headers: dict, d
     assert db.get(Server, uuid.UUID(server_id)) is None
 
 
-def test_staff_server_delete_requires_staff_role(
-    staff_client: TestClient, auth_headers: dict, db
-):
-    server_id = _create_server(
-        staff_client, auth_headers, f"Protected staff delete {uuid.uuid4()}"
-    )
+def test_staff_server_delete_requires_staff_role(staff_client: TestClient, auth_headers: dict, db):
+    server_id = _create_server(staff_client, auth_headers, f"Protected staff delete {uuid.uuid4()}")
 
     response = staff_client.delete(
         f"/admin/servers/{server_id}",
