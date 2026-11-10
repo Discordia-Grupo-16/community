@@ -1,5 +1,6 @@
 import io
 import uuid
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -98,12 +99,14 @@ def test_icon_too_large(client: TestClient, auth_headers: dict):
 
 def test_valid_icon_succeeds(client: TestClient, auth_headers: dict):
     small_png = io.BytesIO(b"\x89PNG fake but small")
-    res = client.post(
-        "/servers/",
-        data=_form("Server with valid icon"),
-        files={"icon": ("icon.png", small_png, "image/png")},
-        headers=auth_headers,
-    )
+    with patch("app.routers.servers.cloudinary.uploader.upload") as mock_upload:
+        mock_upload.return_value = {"secure_url": "https://res.cloudinary.com/fake/icon.png"}
+        res = client.post(
+            "/servers/",
+            data=_form("Server with valid icon"),
+            files={"icon": ("icon.png", small_png, "image/png")},
+            headers=auth_headers,
+        )
     assert res.status_code == 201
 
 
