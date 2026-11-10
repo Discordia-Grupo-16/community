@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
+from fastapi import APIRouter, Body, Depends, Form, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import models, permissions
@@ -150,6 +150,32 @@ def create_channel(
         x_correlation_id,
     )
     return {"data": channel}
+
+
+@router.post("/reorder", status_code=status.HTTP_204_NO_CONTENT)
+def reorder_channels(
+    server_id: uuid.UUID,
+    order: list[uuid.UUID] = Body(...),
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    server = _get_server_or_404(server_id, db)
+    _require_manage(db, server, current_user)
+
+    existing_ids = {
+        row[0]
+        for row in db.query(models.Channel.id)
+        .filter(models.Channel.server_id == server_id)
+        .all()
+    }
+    if any(ch_id not in existing_ids for ch_id in order):
+        raise HTTPException(status_code=400, detail="Algún canal no pertenece a este servidor")
+
+    for position, channel_id in enumerate(order):
+        db.query(models.Channel).filter(models.Channel.id == channel_id).update(
+            {"position": position}
+        )
+    db.commit()
 
 
 @router.patch("/{channel_id}", response_model=DataResponse[ChannelOut])

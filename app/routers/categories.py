@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Form, HTTPException, status
+from fastapi import APIRouter, Body, Depends, Form, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import models, permissions
@@ -82,6 +82,32 @@ def create_category(
     db.commit()
     db.refresh(category)
     return {"data": category}
+
+
+@router.post("/reorder", status_code=status.HTTP_204_NO_CONTENT)
+def reorder_categories(
+    server_id: uuid.UUID,
+    order: list[uuid.UUID] = Body(...),
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+):
+    server = _get_server_or_404(server_id, db)
+    _require_manage(db, server, current_user)
+
+    existing_ids = {
+        row[0]
+        for row in db.query(models.Category.id)
+        .filter(models.Category.server_id == server_id)
+        .all()
+    }
+    if any(cat_id not in existing_ids for cat_id in order):
+        raise HTTPException(status_code=400, detail="Alguna categoría no pertenece a este servidor")
+
+    for position, category_id in enumerate(order):
+        db.query(models.Category).filter(models.Category.id == category_id).update(
+            {"position": position}
+        )
+    db.commit()
 
 
 @router.patch("/{category_id}", response_model=DataResponse[CategoryOut])
