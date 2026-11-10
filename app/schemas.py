@@ -13,12 +13,26 @@ class DataResponse(BaseModel, Generic[T]):
     data: T
 
 
+# --- Category ---
+
+
+class CategoryOut(BaseModel):
+    id: uuid.UUID
+    server_id: uuid.UUID
+    name: str
+    position: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 # --- Channel ---
 
 
 class ChannelOut(BaseModel):
     id: uuid.UUID
     server_id: uuid.UUID
+    category_id: uuid.UUID | None
     name: str
     type: str
     topic: str | None
@@ -55,6 +69,7 @@ class ServerOut(BaseModel):
     banner_url: str | None
     created_at: datetime
     channels: list[ChannelOut] = []
+    categories: list[CategoryOut] = []
 
     #: Permisos de **quien hace la request** en este servidor, ya resueltos.
     #: Sin esto el cliente no tiene con qué decidir qué mostrar: calcularlos por

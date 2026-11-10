@@ -20,6 +20,7 @@ class Server(Base):
     created_at = Column(DateTime, default=utcnow)
 
     channels = relationship("Channel", back_populates="server", cascade="all, delete-orphan")
+    categories = relationship("Category", back_populates="server", cascade="all, delete-orphan")
     members = relationship("ServerMember", back_populates="server", cascade="all, delete-orphan")
     roles = relationship("Role", back_populates="server", cascade="all, delete-orphan")
     invitations = relationship("Invitation", back_populates="server", cascade="all, delete-orphan")

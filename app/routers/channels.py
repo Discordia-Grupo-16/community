@@ -158,6 +158,7 @@ def update_channel(
     server_id: uuid.UUID,
     name: str | None = Form(None),
     topic: str | None = Form(None),
+    category_id: uuid.UUID | None = Form(None),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
@@ -193,6 +194,19 @@ def update_channel(
 
     if topic is not None:
         channel.topic = topic
+
+    if category_id is not None:
+        category = (
+            db.query(models.Category)
+            .filter(
+                models.Category.id == category_id,
+                models.Category.server_id == server_id,
+            )
+            .first()
+        )
+        if not category:
+            raise HTTPException(status_code=404, detail="Categoría no encontrada")
+        channel.category_id = category_id
 
     db.commit()
     db.refresh(channel)
