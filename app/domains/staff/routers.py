@@ -45,3 +45,17 @@ def list_servers(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AdminServerListResponse:
     return service.list_servers(search, limit, offset)
+
+@router.delete("/{serverId}", summary="Eliminar Servidor (backoffice)",status_code=http_status.HTTP_204_NO_CONTENT,responses={
+    http_status.HTTP_403_FORBIDDEN: problem_response_spec(
+        "El usuario autenticado no tiene rol de staff"
+    ),
+    http_status.HTTP_404_NOT_FOUND: problem_response_spec(
+        "El servidor no fue encontrado"
+    ),
+})
+def delete_server(
+    service: AdminServerServiceDep,
+    serverId: str,
+) -> None:
+    return service.delete_server(serverId)
