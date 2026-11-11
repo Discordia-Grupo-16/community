@@ -11,7 +11,7 @@ class BannedMember(Base):
     __tablename__ = "banned_members"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    server_id = Column(UUID(as_uuid=True), ForeignKey("servers.id"), nullable=False)
+    server_id = Column(UUID(as_uuid=True), ForeignKey("servers.id", ondelete="CASCADE"), nullable=False)
     user_id = Column(UUID(as_uuid=True), nullable=False)
     banned_by = Column(UUID(as_uuid=True), nullable=False)
     reason = Column(Text, nullable=True)
