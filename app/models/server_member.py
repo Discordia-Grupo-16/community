@@ -18,4 +18,4 @@ class ServerMember(Base):
     __table_args__ = (UniqueConstraint("server_id", "user_id"),)
 
     server = relationship("Server", back_populates="members")
-    member_roles = relationship("MemberRole", back_populates="member", cascade="all, delete-orphan")
+    member_roles = relationship("MemberRole", back_populates="member", cascade="all, delete-orphan", passive_deletes=True)
