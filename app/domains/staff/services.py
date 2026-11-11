@@ -49,4 +49,3 @@ class AdminServerService:
                 detail="El servidor que intenta eliminar no existe.",
             )
         self.repository.delete_server(server)
-        return
