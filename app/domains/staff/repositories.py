@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -13,7 +15,7 @@ class AdminServerRepository:
     def __init__(self, session: Session):
         self.session = session
 
-    def get_server_by_id(self, server_id: str):
+    def get_server_by_id(self, server_id: uuid.UUID):
         return self.session.get(Server, server_id)
 
     def list_servers(
