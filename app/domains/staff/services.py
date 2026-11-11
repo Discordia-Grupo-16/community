@@ -1,3 +1,5 @@
+import uuid
+
 from starlette import status
 
 from app.core.error import ProblemException
@@ -38,7 +40,7 @@ class AdminServerService:
             meta=PaginationMeta(total=total, limit=limit, offset=offset),
         )
 
-    def delete_server(self, server_id: str):
+    def delete_server(self, server_id: uuid.UUID):
         server = self.repository.get_server_by_id(server_id)
         if not server:
             raise ProblemException(
