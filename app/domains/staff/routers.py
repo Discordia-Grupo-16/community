@@ -57,7 +57,9 @@ def list_servers(
             "El usuario autenticado no tiene rol de staff"
         ),
         http_status.HTTP_404_NOT_FOUND: problem_response_spec("El servidor no fue encontrado"),
-        http_status.HTTP_422_UNPROCESSABLE_ENTITY: problem_response_spec("Parámetros de eliminación inválidos"),
+        http_status.HTTP_422_UNPROCESSABLE_ENTITY: problem_response_spec(
+            "Parámetros de eliminación inválidos"
+        ),
     },
 )
 def delete_server(
