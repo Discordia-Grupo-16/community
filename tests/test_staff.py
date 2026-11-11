@@ -58,7 +58,9 @@ def test_admin_server_list_requires_staff_role(staff_client: TestClient):
 
 
 def test_staff_can_delete_server(staff_client: TestClient, auth_headers: dict, db):
-    server_id = _create_server(staff_client, auth_headers, f"Staff delete {uuid.uuid4()}")
+    server_id = uuid.UUID(
+        _create_server(staff_client, auth_headers, f"Staff delete {uuid.uuid4()}")
+    )
 
     response = staff_client.delete(
         f"/admin/servers/{server_id}",
@@ -67,11 +69,13 @@ def test_staff_can_delete_server(staff_client: TestClient, auth_headers: dict, d
 
     assert response.status_code == 204
     assert response.content == b""
-    assert db.get(Server, uuid.UUID(server_id)) is None
+    assert db.get(Server, server_id) is None
 
 
 def test_staff_server_delete_requires_staff_role(staff_client: TestClient, auth_headers: dict, db):
-    server_id = _create_server(staff_client, auth_headers, f"Protected staff delete {uuid.uuid4()}")
+    server_id = uuid.UUID(
+        _create_server(staff_client, auth_headers, f"Protected staff delete {uuid.uuid4()}")
+    )
 
     response = staff_client.delete(
         f"/admin/servers/{server_id}",
@@ -84,12 +88,13 @@ def test_staff_server_delete_requires_staff_role(staff_client: TestClient, auth_
         title="Acceso denegado",
         detail="Esta acción requiere el rol de staff de la plataforma.",
     )
-    assert db.get(Server, uuid.UUID(server_id)) is not None
+    assert db.get(Server, server_id) is not None
 
 
 def test_staff_cannot_delete_nonexistent_server(staff_client: TestClient):
+    server_id = uuid.uuid4()
     response = staff_client.delete(
-        f"/admin/servers/{uuid.uuid4()}",
+        f"/admin/servers/{server_id}",
         headers=_staff_headers(),
     )
 
@@ -99,6 +104,17 @@ def test_staff_cannot_delete_nonexistent_server(staff_client: TestClient):
         title="Servidor no encontrado",
         detail="El servidor que intenta eliminar no existe.",
     )
+
+
+def test_staff_server_delete_rejects_non_uuid_id(staff_client: TestClient):
+    response = staff_client.delete(
+        "/admin/servers/not-a-uuid",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["title"] == "Error de validación"
 
 
 def test_staff_can_list_servers_with_member_counts(
