@@ -1,7 +1,10 @@
+from collections.abc import Generator
 from datetime import datetime, timezone
+from typing import Annotated
 
-from sqlalchemy import create_engine
+from fastapi import Depends
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlmodel import Session, create_engine
 
 from app.config import settings
 
@@ -24,3 +27,11 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def get_session() -> Generator[Session, None, None]:
+    with Session(engine) as session:
+        yield session
+
+
+SessionDep = Annotated[Session, Depends(get_session)]
