@@ -9,6 +9,7 @@ from app.domains.staff.schemas import (
     AdminServerResponse,
     PaginationMeta,
 )
+from app.events import publish
 
 
 class AdminServerService:
@@ -49,3 +50,4 @@ class AdminServerService:
                 detail="El servidor que intenta eliminar no existe.",
             )
         self.repository.delete_server(server)
+        publish("community.server.deleted", {"serverId": str(server.id)}, x_correlation_id)
