@@ -68,9 +68,7 @@ def test_reorder_channels_success(client: TestClient, auth_headers: dict, db: Se
     assert positions[ch_b] == 2
 
 
-def test_reorder_channels_no_permission_is_403(
-    client: TestClient, auth_headers: dict, db: Session
-):
+def test_reorder_channels_no_permission_is_403(client: TestClient, auth_headers: dict, db: Session):
     server_id = _create_server(client, auth_headers)
     ch_a = _add_channel(client, auth_headers, server_id, "alpha")
     ch_b = _add_channel(client, auth_headers, server_id, "beta")

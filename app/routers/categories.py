@@ -53,9 +53,7 @@ def create_category(
     if not name:
         raise HTTPException(status_code=422, detail="El nombre no puede estar vacío")
     if len(name) > 100:
-        raise HTTPException(
-            status_code=422, detail="El nombre no puede superar los 100 caracteres"
-        )
+        raise HTTPException(status_code=422, detail="El nombre no puede superar los 100 caracteres")
 
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
@@ -74,9 +72,7 @@ def create_category(
             detail="Ya existe una categoría con ese nombre en este servidor",
         )
 
-    position = (
-        db.query(models.Category).filter(models.Category.server_id == server_id).count()
-    )
+    position = db.query(models.Category).filter(models.Category.server_id == server_id).count()
     category = models.Category(server_id=server_id, name=name, position=position)
     db.add(category)
     db.commit()
@@ -96,9 +92,7 @@ def reorder_categories(
 
     existing_ids = {
         row[0]
-        for row in db.query(models.Category.id)
-        .filter(models.Category.server_id == server_id)
-        .all()
+        for row in db.query(models.Category.id).filter(models.Category.server_id == server_id).all()
     }
     if any(cat_id not in existing_ids for cat_id in order):
         raise HTTPException(status_code=400, detail="Alguna categoría no pertenece a este servidor")
@@ -126,9 +120,7 @@ def update_category(
     if not name:
         raise HTTPException(status_code=422, detail="El nombre no puede estar vacío")
     if len(name) > 100:
-        raise HTTPException(
-            status_code=422, detail="El nombre no puede superar los 100 caracteres"
-        )
+        raise HTTPException(status_code=422, detail="El nombre no puede superar los 100 caracteres")
 
     duplicate = (
         db.query(models.Category)
