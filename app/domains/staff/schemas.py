@@ -9,6 +9,7 @@ class AdminServerResponse(BaseModel):
     name: str
     memberCount: int
     createdAt: datetime
+    is_suspended: bool
 
 
 class PaginationMeta(BaseModel):

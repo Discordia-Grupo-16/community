@@ -8,7 +8,7 @@ from app.core.error import problem_response_spec
 from app.database import SessionDep
 from app.dependencies import require_staff
 from app.domains.staff.repositories import AdminServerRepository
-from app.domains.staff.schemas import AdminServerListResponse
+from app.domains.staff.schemas import AdminServerListResponse, AdminServerResponse
 from app.domains.staff.services import AdminServerService
 from app.events import EventPublisher, get_event_publisher
 
@@ -73,3 +73,24 @@ def delete_server(
 ) -> None:
     service.delete_server(serverId, x_correlation_id)
     return
+
+
+@router.post(
+    "/{serverId}/suspension",
+    summary="Suspender Servidor (backoffice)",
+    status_code=http_status.HTTP_200_OK,
+    response_model=AdminServerResponse,
+    responses={
+        http_status.HTTP_403_FORBIDDEN: problem_response_spec(
+            "El usuario autenticado no tiene rol de staff"
+        ),
+        http_status.HTTP_422_UNPROCESSABLE_ENTITY: problem_response_spec("Parametros invalidos"),
+        http_status.HTTP_404_NOT_FOUND: problem_response_spec("El servidor no fue encontrado"),
+    },
+)
+def suspend_server(
+    service: AdminServerServiceDep,
+    serverId: uuid.UUID,
+    x_correlation_id: str = Header(default=""),
+) -> AdminServerResponse:
+    return service.suspend_server(serverId, x_correlation_id)
