@@ -20,7 +20,7 @@ def staff_client(client: TestClient, db):
 def _create_server(client: TestClient, headers: dict, name: str) -> str:
     response = client.post("/servers/", data={"name": name}, headers=headers)
     assert response.status_code == 201
-    return response.json()["id"]
+    return response.json()["data"]["id"]
 
 
 def _staff_headers() -> dict[str, str]:

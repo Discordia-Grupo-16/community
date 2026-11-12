@@ -7,12 +7,6 @@ from sqlalchemy.orm import Session
 from app import models, permissions
 
 
-@pytest.fixture(autouse=True)
-def _silence_bus(monkeypatch):
-    for router in ("servers", "channels", "roles", "invitations"):
-        monkeypatch.setattr(f"app.routers.{router}.publish", lambda *a, **k: None)
-
-
 @pytest.fixture
 def owner() -> dict:
     return {"X-User-Id": str(uuid.uuid4())}
@@ -21,7 +15,7 @@ def owner() -> dict:
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _member_with(db: Session, server_id: str, user_id: uuid.UUID, perms: int, position: int = 1):
@@ -49,7 +43,7 @@ def _plain_member(db: Session, server_id: str, user_id: uuid.UUID):
 def _channel_id(client: TestClient, headers: dict, server_id: str) -> str:
     res = client.get(f"/servers/{server_id}/channels/", headers=headers)
     assert res.status_code == 200
-    return res.json()[0]["id"]
+    return res.json()["data"][0]["id"]
 
 
 # --- MANAGE_CHANNELS replaces the owner check ---
@@ -172,7 +166,7 @@ def test_view_channel_is_enough_to_list_them(
     res = client.get(f"/servers/{server_id}/channels/", headers=auth_headers)
 
     assert res.status_code == 200
-    assert len(res.json()) == 2, "the two default channels of the server"
+    assert len(res.json()["data"]) == 2, "the two default channels of the server"
 
 
 def test_the_server_detail_hides_the_channels_without_view(
@@ -186,7 +180,7 @@ def test_the_server_detail_hides_the_channels_without_view(
     res = client.get(f"/servers/{server_id}", headers=auth_headers)
 
     assert res.status_code == 200
-    assert res.json()["channels"] == []
+    assert res.json()["data"]["channels"] == []
 
 
 def test_the_server_detail_shows_the_channels_with_view(
@@ -197,7 +191,7 @@ def test_the_server_detail_shows_the_channels_with_view(
 
     res = client.get(f"/servers/{server_id}", headers=auth_headers)
 
-    assert len(res.json()["channels"]) == 2
+    assert len(res.json()["data"]["channels"]) == 2
 
 
 def test_the_server_list_hides_the_channels_too(
@@ -209,7 +203,7 @@ def test_the_server_list_hides_the_channels_too(
     res = client.get("/servers/", headers=auth_headers)
 
     assert res.status_code == 200
-    mine = [s for s in res.json() if s["id"] == server_id]
+    mine = [s for s in res.json()["data"] if s["id"] == server_id]
     assert mine and mine[0]["channels"] == []
 
 
@@ -221,8 +215,8 @@ def test_the_owner_always_sees_the_channels(client: TestClient, owner: dict, db:
     detail = client.get(f"/servers/{server_id}", headers=owner)
 
     assert listed.status_code == 200
-    assert len(listed.json()) == 2
-    assert len(detail.json()["channels"]) == 2
+    assert len(listed.json()["data"]) == 2
+    assert len(detail.json()["data"]["channels"]) == 2
 
 
 def test_hiding_the_channels_does_not_delete_them(

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 def _create_server(client: TestClient, headers: dict, name: str = "Test Server") -> str:
     res = client.post("/servers/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 # --- CA 1: Successful creation ---
@@ -20,7 +20,7 @@ def test_create_text_channel_success(client: TestClient, auth_headers: dict):
         headers=auth_headers,
     )
     assert res.status_code == 201
-    data = res.json()
+    data = res.json()["data"]
     assert data["name"] == "announcements"
     assert data["type"] == "text"
     assert data["server_id"] == server_id
@@ -34,7 +34,7 @@ def test_create_voice_channel_success(client: TestClient, auth_headers: dict):
         headers=auth_headers,
     )
     assert res.status_code == 201
-    assert res.json()["type"] == "voice"
+    assert res.json()["data"]["type"] == "voice"
 
 
 def test_create_channel_default_type_is_text(client: TestClient, auth_headers: dict):
@@ -43,7 +43,7 @@ def test_create_channel_default_type_is_text(client: TestClient, auth_headers: d
         f"/servers/{server_id}/channels/", data={"name": "chat"}, headers=auth_headers
     )
     assert res.status_code == 201
-    assert res.json()["type"] == "text"
+    assert res.json()["data"]["type"] == "text"
 
 
 def test_create_channel_position_is_last(client: TestClient, auth_headers: dict):
@@ -53,7 +53,7 @@ def test_create_channel_position_is_last(client: TestClient, auth_headers: dict)
         f"/servers/{server_id}/channels/", data={"name": "third"}, headers=auth_headers
     )
     assert res.status_code == 201
-    assert res.json()["position"] == 2
+    assert res.json()["data"]["position"] == 2
 
 
 # --- CA 2: Invalid or duplicate name ---
@@ -115,7 +115,7 @@ def test_list_channels_member(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.get(f"/servers/{server_id}/channels/", headers=auth_headers)
     assert res.status_code == 200
-    assert len(res.json()) == 2  # default text + voice channels
+    assert len(res.json()["data"]) == 2  # default text + voice channels
 
 
 def test_list_channels_non_member_forbidden(client: TestClient, auth_headers: dict):
@@ -148,7 +148,7 @@ def _create_channel(
         headers=headers,
     )
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 # --- CA 1: Successful edit ---
@@ -163,7 +163,7 @@ def test_update_channel_name(client: TestClient, auth_headers: dict):
         headers=auth_headers,
     )
     assert res.status_code == 200
-    assert res.json()["name"] == "new-name"
+    assert res.json()["data"]["name"] == "new-name"
 
 
 def test_update_channel_topic(client: TestClient, auth_headers: dict):
@@ -175,7 +175,7 @@ def test_update_channel_topic(client: TestClient, auth_headers: dict):
         headers=auth_headers,
     )
     assert res.status_code == 200
-    assert res.json()["topic"] == "Talk about anything"
+    assert res.json()["data"]["topic"] == "Talk about anything"
 
 
 def test_update_channel_name_and_topic(client: TestClient, auth_headers: dict):
@@ -187,7 +187,7 @@ def test_update_channel_name_and_topic(client: TestClient, auth_headers: dict):
         headers=auth_headers,
     )
     assert res.status_code == 200
-    data = res.json()
+    data = res.json()["data"]
     assert data["name"] == "new"
     assert data["topic"] == "A topic"
 

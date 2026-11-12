@@ -11,13 +11,18 @@ def _form(name: str, description: str | None = None):
     return data
 
 
+def _create_server(client: TestClient, headers: dict, name: str = "Test Server") -> str:
+    """Helper: crea un servidor y devuelve su id."""
+    return client.post("/servers/", data=_form(name), headers=headers).json()["data"]["id"]
+
+
 # --- AC 1: Successful creation ---
 
 
 def test_create_server_success(client: TestClient, auth_headers: dict):
     res = client.post("/servers/", data=_form("My Server"), headers=auth_headers)
     assert res.status_code == 201
-    data = res.json()
+    data = res.json()["data"]
     assert data["name"] == "My Server"
     assert len(data["channels"]) == 2
     types = {c["type"] for c in data["channels"]}
@@ -29,7 +34,7 @@ def test_create_server_with_description(client: TestClient, auth_headers: dict):
         "/servers/", data=_form("With Desc", "test description"), headers=auth_headers
     )
     assert res.status_code == 201
-    assert res.json()["description"] == "test description"
+    assert res.json()["data"]["description"] == "test description"
 
 
 # --- AC 2: Invalid name ---
@@ -63,7 +68,7 @@ def test_name_exactly_100_chars(client: TestClient, auth_headers: dict):
 def test_name_with_surrounding_spaces_is_normalized(client: TestClient, auth_headers: dict):
     res = client.post("/servers/", data=_form("  Server  "), headers=auth_headers)
     assert res.status_code == 201
-    assert res.json()["name"] == "Server"
+    assert res.json()["data"]["name"] == "Server"
 
 
 # --- AC 3: Invalid icon ---
@@ -110,7 +115,7 @@ def test_list_my_servers(client: TestClient, auth_headers: dict):
     client.post("/servers/", data=_form("Server B"), headers=auth_headers)
     res = client.get("/servers/", headers=auth_headers)
     assert res.status_code == 200
-    names = [s["name"] for s in res.json()]
+    names = [s["name"] for s in res.json()["data"]]
     assert "Server A" in names
     assert "Server B" in names
 
@@ -129,14 +134,14 @@ def _join(db, server_id: str, user_id: uuid.UUID):
 
 def test_list_servers_with_user_returns_only_shared(client: TestClient, auth_headers: dict, db):
     other_id = uuid.uuid4()
-    shared = client.post("/servers/", data=_form("Shared"), headers=auth_headers).json()["id"]
+    shared = _create_server(client, auth_headers, "Shared")
     client.post("/servers/", data=_form("Only Mine"), headers=auth_headers)
     _join(db, shared, other_id)
 
     res = client.get("/servers/", params={"withUser": str(other_id)}, headers=auth_headers)
 
     assert res.status_code == 200
-    assert [s["id"] for s in res.json()] == [shared]
+    assert [s["id"] for s in res.json()["data"]] == [shared]
 
 
 def test_list_servers_with_user_ignores_servers_of_other_user_only(
@@ -150,7 +155,7 @@ def test_list_servers_with_user_ignores_servers_of_other_user_only(
     res = client.get("/servers/", params={"withUser": str(other_id)}, headers=auth_headers)
 
     assert res.status_code == 200
-    assert res.json() == []
+    assert res.json()["data"] == []
 
 
 def test_list_servers_with_unknown_user_returns_empty_list(client: TestClient, auth_headers: dict):
@@ -159,17 +164,17 @@ def test_list_servers_with_unknown_user_returns_empty_list(client: TestClient, a
     res = client.get("/servers/", params={"withUser": str(uuid.uuid4())}, headers=auth_headers)
 
     assert res.status_code == 200
-    assert res.json() == []
+    assert res.json()["data"] == []
 
 
 def test_list_servers_with_self_returns_all_my_servers(client: TestClient, auth_headers: dict):
     me = auth_headers["X-User-Id"]
-    created = client.post("/servers/", data=_form("Self"), headers=auth_headers).json()["id"]
+    created = _create_server(client, auth_headers, "Self")
 
     res = client.get("/servers/", params={"withUser": me}, headers=auth_headers)
 
     assert res.status_code == 200
-    assert created in [s["id"] for s in res.json()]
+    assert created in [s["id"] for s in res.json()["data"]]
 
 
 def test_list_servers_with_invalid_user_id_is_422(client: TestClient, auth_headers: dict):
@@ -179,13 +184,13 @@ def test_list_servers_with_invalid_user_id_is_422(client: TestClient, auth_heade
 
 def test_list_servers_without_filter_is_unchanged(client: TestClient, auth_headers: dict, db):
     other_id = uuid.uuid4()
-    shared = client.post("/servers/", data=_form("Shared 2"), headers=auth_headers).json()["id"]
-    solo = client.post("/servers/", data=_form("Solo"), headers=auth_headers).json()["id"]
+    shared = _create_server(client, auth_headers, "Shared 2")
+    solo = _create_server(client, auth_headers, "Solo")
     _join(db, shared, other_id)
 
     res = client.get("/servers/", headers=auth_headers)
 
-    ids = [s["id"] for s in res.json()]
+    ids = [s["id"] for s in res.json()["data"]]
     assert shared in ids and solo in ids
 
 
@@ -201,8 +206,7 @@ def test_leave_server_removes_membership(client: TestClient, auth_headers: dict,
 
     from app import models as m
 
-    res = client.post("/servers/", data=_form("Leave Test"), headers=auth_headers)
-    server_id = res.json()["id"]
+    server_id = _create_server(client, auth_headers, "Leave Test")
     other_id = uuid_mod.uuid4()
     member = m.ServerMember(server_id=uuid_mod.UUID(server_id), user_id=other_id)
     db.add(member)
@@ -223,27 +227,22 @@ def test_leave_server_removes_membership(client: TestClient, auth_headers: dict,
     assert still_member is None
 
 
-def test_leave_server_announces_the_reason(client: TestClient, auth_headers: dict, db, monkeypatch):
-    # El `reason` distingue irse por voluntad propia de que te saquen, y es lo
-    # que `chat` necesita para no tener que preguntar por qué perdió el acceso.
+def test_leave_server_announces_the_reason(
+    client: TestClient, auth_headers: dict, db, published: list
+):
     import uuid as uuid_mod
 
     from app import models as m
 
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.moderation.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
-    res = client.post("/servers/", data=_form("Reason Test"), headers=auth_headers)
-    server_id = res.json()["id"]
+    server_id = _create_server(client, auth_headers, "Reason Test")
     other_id = uuid_mod.uuid4()
     db.add(m.ServerMember(server_id=uuid_mod.UUID(server_id), user_id=other_id))
     db.commit()
 
+    published.clear()
     client.delete(f"/servers/{server_id}/members/me", headers={"X-User-Id": str(other_id)})
 
-    assert events == [
+    assert published == [
         (
             "community.member.left",
             {"serverId": server_id, "userId": str(other_id), "reason": "left"},
@@ -255,8 +254,7 @@ def test_leave_server_announces_the_reason(client: TestClient, auth_headers: dic
 
 
 def test_owner_cannot_leave_server(client: TestClient, auth_headers: dict):
-    res = client.post("/servers/", data=_form("Owner Server"), headers=auth_headers)
-    server_id = res.json()["id"]
+    server_id = _create_server(client, auth_headers, "Owner Server")
     res = client.delete(f"/servers/{server_id}/members/me", headers=auth_headers)
     assert res.status_code == 400
 
@@ -267,8 +265,7 @@ def test_leave_server_not_found(client: TestClient, auth_headers: dict):
 
 
 def test_leave_server_not_a_member(client: TestClient, auth_headers: dict):
-    res = client.post("/servers/", data=_form("Some Server"), headers=auth_headers)
-    server_id = res.json()["id"]
+    server_id = _create_server(client, auth_headers, "Some Server")
     other = {"X-User-Id": str(uuid.uuid4())}
     res = client.delete(f"/servers/{server_id}/members/me", headers=other)
     assert res.status_code == 404
@@ -280,16 +277,14 @@ def test_leave_server_not_a_member(client: TestClient, auth_headers: dict):
 
 
 def test_get_server_success(client: TestClient, auth_headers: dict):
-    res = client.post("/servers/", data=_form("Get Test"), headers=auth_headers)
-    server_id = res.json()["id"]
+    server_id = _create_server(client, auth_headers, "Get Test")
     res = client.get(f"/servers/{server_id}", headers=auth_headers)
     assert res.status_code == 200
-    assert res.json()["id"] == server_id
+    assert res.json()["data"]["id"] == server_id
 
 
 def test_get_server_non_member_forbidden(client: TestClient, auth_headers: dict):
-    res = client.post("/servers/", data=_form("Private Server"), headers=auth_headers)
-    server_id = res.json()["id"]
+    server_id = _create_server(client, auth_headers, "Private Server")
     other = {"X-User-Id": str(uuid.uuid4())}
     res = client.get(f"/servers/{server_id}", headers=other)
     assert res.status_code == 403
@@ -306,15 +301,13 @@ def test_get_server_not_found(client: TestClient, auth_headers: dict):
 
 
 def test_delete_server_success(client: TestClient, auth_headers: dict):
-    res = client.post("/servers/", data=_form("To Delete"), headers=auth_headers)
-    server_id = res.json()["id"]
+    server_id = _create_server(client, auth_headers, "To Delete")
     res = client.delete(f"/servers/{server_id}", headers=auth_headers)
     assert res.status_code == 204
 
 
 def test_delete_server_non_owner_forbidden(client: TestClient, auth_headers: dict):
-    res = client.post("/servers/", data=_form("Protected"), headers=auth_headers)
-    server_id = res.json()["id"]
+    server_id = _create_server(client, auth_headers, "Protected")
     other = {"X-User-Id": str(uuid.uuid4())}
     res = client.delete(f"/servers/{server_id}", headers=other)
     assert res.status_code == 403

@@ -1,6 +1,5 @@
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -12,28 +11,16 @@ NO_PERMISSION = "No tenés permiso para expulsar miembros de este servidor"
 HIERARCHY = "No podés moderar a un miembro con jerarquía igual o superior a la tuya"
 
 
-@pytest.fixture
-def published(monkeypatch):
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.moderation.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
-    for router in ("servers", "roles", "invitations"):
-        monkeypatch.setattr(f"app.routers.{router}.publish", lambda *a, **k: None)
-    return events
-
-
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _grant(db: Session, role_id: str, perms: int):
@@ -102,6 +89,7 @@ def test_kicking_publishes_member_left_with_reason_kicked(
     target = uuid.uuid4()
     _join(db, server_id, target)
 
+    published.clear()
     _kick(client, auth_headers, server_id, target)
 
     assert published == [
@@ -129,7 +117,7 @@ def test_the_kicked_member_can_come_back_with_a_new_invitation(
 
     invite = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
     assert invite.status_code == 201
-    code = invite.json()["code"]
+    code = invite.json()["data"]["code"]
     res = client.post(f"/invites/{code}/accept", headers={"X-User-Id": str(target)})
 
     assert res.status_code == 200
@@ -350,6 +338,7 @@ def test_a_refused_kick_publishes_nothing(client: TestClient, db: Session, publi
     _join(db, server_id, actor)
     _join(db, server_id, target)
 
+    published.clear()
     res = _kick(client, {"X-User-Id": str(actor)}, server_id, target)
 
     assert res.status_code == 403
@@ -387,6 +376,7 @@ def test_leaving_still_works_next_to_the_kick_route(
     member = uuid.uuid4()
     _join(db, server_id, member)
 
+    published.clear()
     res = client.delete(f"/servers/{server_id}/members/me", headers={"X-User-Id": str(member)})
 
     assert res.status_code == 204

@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
-from app.rabbitmq import publish
-from app.schemas import RoleOut, RolePermissionsUpdate
+from app.events import EventPublisher, get_event_publisher
+from app.schemas import DataResponse, RoleOut, RolePermissionsUpdate
 
 router = APIRouter(prefix="/servers/{server_id}/roles", tags=["roles"])
 
@@ -111,7 +111,7 @@ def _make_room_at_the_bottom(db: Session, server_id: uuid.UUID) -> int:
     return lowest + 1
 
 
-@router.post("/", response_model=RoleOut, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=DataResponse[RoleOut], status_code=status.HTTP_201_CREATED)
 def create_role(
     server_id: uuid.UUID,
     name: str = Form(...),
@@ -146,10 +146,10 @@ def create_role(
     db.add(role)
     db.commit()
     db.refresh(role)
-    return role
+    return {"data": role}
 
 
-@router.patch("/{role_id}", response_model=RoleOut)
+@router.patch("/{role_id}", response_model=DataResponse[RoleOut])
 def update_role_permissions(
     server_id: uuid.UUID,
     role_id: uuid.UUID,
@@ -157,6 +157,7 @@ def update_role_permissions(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     """Edita los permisos de un rol (SCRUM-61).
 
@@ -235,13 +236,13 @@ def update_role_permissions(
     # rol, así que se les recalcula y se publica el cambio en un solo evento.
     affected = _members_with_role(db, role.id)
     if affected:
-        publish(
+        publisher.publish(
             permissions.CHANGED_EVENT,
             permissions.changed_event(db, server, affected),
             x_correlation_id,
         )
 
-    return role
+    return {"data": role}
 
 
 def _member_or_404(db: Session, server_id: uuid.UUID, user_id: uuid.UUID):
@@ -286,8 +287,10 @@ def _authorize_assignment(
         )
 
 
-def _announce(db: Session, server, user_id: uuid.UUID, correlation_id: str) -> None:
-    publish(
+def _announce(
+    db: Session, server, user_id: uuid.UUID, correlation_id: str, publisher: EventPublisher
+) -> None:
+    publisher.publish(
         permissions.CHANGED_EVENT,
         permissions.changed_event(db, server, [user_id]),
         correlation_id,
@@ -302,6 +305,7 @@ def assign_role(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     """Le da un rol a un miembro (CA1 de SCRUM-62).
 
@@ -332,7 +336,7 @@ def assign_role(
     db.add(models.MemberRole(member_id=member.id, role_id=role.id))
     db.commit()
 
-    _announce(db, server, user_id, x_correlation_id)
+    _announce(db, server, user_id, x_correlation_id, publisher)
 
 
 @router.delete("/{role_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -343,6 +347,7 @@ def remove_role(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     """Le quita un rol a un miembro (CA2 de SCRUM-62).
 
@@ -375,7 +380,7 @@ def remove_role(
     db.delete(assignment)
     db.commit()
 
-    _announce(db, server, user_id, x_correlation_id)
+    _announce(db, server, user_id, x_correlation_id, publisher)
 
 
 @router.put("/{role_id}/default", status_code=status.HTTP_204_NO_CONTENT)
@@ -431,7 +436,7 @@ def set_default_role(
     db.commit()
 
 
-@router.get("/", response_model=list[RoleOut])
+@router.get("/", response_model=DataResponse[list[RoleOut]])
 def list_roles(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -439,9 +444,10 @@ def list_roles(
 ):
     _get_server_or_404(server_id, db)
     _require_member(db, server_id, current_user)
-    return (
+    roles = (
         db.query(models.Role)
         .filter(models.Role.server_id == server_id)
         .order_by(models.Role.position)
         .all()
     )
+    return {"data": roles}

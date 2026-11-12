@@ -1,9 +1,17 @@
 import uuid
 from datetime import datetime
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel, computed_field, field_validator
 
 from app import permissions
+
+T = TypeVar("T")
+
+
+class DataResponse(BaseModel, Generic[T]):
+    data: T
+
 
 # --- Channel ---
 

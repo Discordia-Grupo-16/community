@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
-from app.rabbitmq import publish
-from app.schemas import ChannelOut
+from app.events import EventPublisher, get_event_publisher
+from app.schemas import ChannelOut, DataResponse
 
 router = APIRouter(prefix="/servers/{server_id}/channels", tags=["channels"])
 
@@ -60,7 +60,7 @@ def _get_channel_or_404(channel_id: uuid.UUID, server_id: uuid.UUID, db: Session
     return channel
 
 
-@router.get("/", response_model=list[ChannelOut])
+@router.get("/", response_model=DataResponse[list[ChannelOut]])
 def list_channels(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -82,15 +82,16 @@ def list_channels(
     # miembro: la diferencia entre "este servidor no tiene canales" y "no podés
     # verlos" importa para la pantalla.
     _require_view(db, server, current_user)
-    return (
+    channels = (
         db.query(models.Channel)
         .filter(models.Channel.server_id == server_id)
         .order_by(models.Channel.position)
         .all()
     )
+    return {"data": channels}
 
 
-@router.post("/", response_model=ChannelOut, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=DataResponse[ChannelOut], status_code=status.HTTP_201_CREATED)
 def create_channel(
     server_id: uuid.UUID,
     name: str = Form(...),
@@ -98,6 +99,7 @@ def create_channel(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     name = name.strip()
     if not name:
@@ -137,7 +139,7 @@ def create_channel(
     db.add(channel)
     db.commit()
     db.refresh(channel)
-    publish(
+    publisher.publish(
         "community.channel.created",
         {
             "channelId": str(channel.id),
@@ -147,10 +149,10 @@ def create_channel(
         },
         x_correlation_id,
     )
-    return channel
+    return {"data": channel}
 
 
-@router.patch("/{channel_id}", response_model=ChannelOut)
+@router.patch("/{channel_id}", response_model=DataResponse[ChannelOut])
 def update_channel(
     channel_id: uuid.UUID,
     server_id: uuid.UUID,
@@ -159,6 +161,7 @@ def update_channel(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
@@ -193,7 +196,7 @@ def update_channel(
 
     db.commit()
     db.refresh(channel)
-    publish(
+    publisher.publish(
         "community.channel.updated",
         {
             "channelId": str(channel_id),
@@ -203,7 +206,7 @@ def update_channel(
         },
         x_correlation_id,
     )
-    return channel
+    return {"data": channel}
 
 
 @router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -213,13 +216,14 @@ def delete_channel(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
     channel = _get_channel_or_404(channel_id, server_id, db)
     db.delete(channel)
     db.commit()
-    publish(
+    publisher.publish(
         "community.channel.deleted",
         {"channelId": str(channel_id), "serverId": str(server_id)},
         x_correlation_id,

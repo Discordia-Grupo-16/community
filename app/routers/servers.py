@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 from app import models, moderation, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.rabbitmq import publish
-from app.schemas import ServerOut
+from app.events import EventPublisher, get_event_publisher
+from app.schemas import DataResponse, ServerOut
 
 router = APIRouter(prefix="/servers", tags=["servers"])
 
@@ -62,7 +62,7 @@ def _validate_name(name: str) -> str:
     return name
 
 
-@router.post("/", response_model=ServerOut, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=DataResponse[ServerOut], status_code=status.HTTP_201_CREATED)
 def create_server(
     name: str = Form(...),
     description: str | None = Form(None),
@@ -70,6 +70,7 @@ def create_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     # CA 2: validar nombre
     name = _validate_name(name)
@@ -121,17 +122,17 @@ def create_server(
 
     db.commit()
     db.refresh(server)
-    publish(
+    publisher.publish(
         "community.server.created",
         {"serverId": str(server.id), "name": name, "ownerId": str(current_user)},
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.member.joined",
         {"serverId": str(server.id), "userId": str(current_user)},
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.channel.created",
         {
             "channelId": str(general_id),
@@ -141,7 +142,7 @@ def create_server(
         },
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.channel.created",
         {
             "channelId": str(voz_id),
@@ -154,7 +155,7 @@ def create_server(
     # Después de member.joined: primero existe la membresía y después se le
     # fijan los permisos. El owner los tiene todos sin depender de ningún rol,
     # así que `chat` ya lo sabe sin tener que conocer esa regla.
-    publish(
+    publisher.publish(
         permissions.CHANGED_EVENT,
         permissions.changed_event(db, server, [current_user]),
         x_correlation_id,
@@ -162,10 +163,10 @@ def create_server(
     # Por el mismo camino que el resto: el creador es el owner, así que la
     # respuesta ya le dice que puede todo y el cliente no tiene que deducirlo
     # comparando `owner_id` con su propio id.
-    return _visible(db, server, current_user)
+    return {"data": _visible(db, server, current_user)}
 
 
-@router.get("/", response_model=list[ServerOut])
+@router.get("/", response_model=DataResponse[list[ServerOut]])
 def list_my_servers(
     with_user: uuid.UUID | None = Query(None, alias="withUser"),
     db: Session = Depends(get_db),
@@ -187,10 +188,10 @@ def list_my_servers(
     # Un chequeo por servidor: son los del usuario, no todos los del sistema. Sin
     # pasar por `_visible` la respuesta saldría con los objetos del ORM crudos y
     # `my_permissions` quedaría en cero para todos (SCRUM-61).
-    return [_visible(db, server, current_user) for server in query.all()]
+    return {"data": [_visible(db, server, current_user) for server in query.all()]}
 
 
-@router.get("/{server_id}", response_model=ServerOut)
+@router.get("/{server_id}", response_model=DataResponse[ServerOut])
 def get_server(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -211,7 +212,7 @@ def get_server(
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
-    return _visible(db, server, current_user)
+    return {"data": _visible(db, server, current_user)}
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -235,6 +236,7 @@ def leave_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = db.query(models.Server).filter(models.Server.id == server_id).first()
     if not server:
@@ -264,5 +266,5 @@ def leave_server(
     # (D3): el baneo y la expulsión reutilizan este evento en vez de publicar
     # uno nuevo.
     moderation.announce_member_left(
-        server_id, current_user, moderation.REASON_LEFT, x_correlation_id
+        server_id, current_user, moderation.REASON_LEFT, x_correlation_id, publisher
     )

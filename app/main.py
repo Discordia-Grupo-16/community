@@ -1,12 +1,35 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from discordia_pubsub import connect, load_config
 from fastapi import FastAPI
 
+from app.config import settings
 from app.core.error import setup_exception_handlers
 from app.domains.staff.routers import router as staff_router
+from app.events import BusEventPublisher, DisabledEventPublisher
 from app.routers import bans, channels, members, roles, servers
 from app.routers.invitations import join_router as invitations_join_router
 from app.routers.invitations import router as invitations_router
 
-app = FastAPI(title="Discordia — Community Service")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    bus_client = None
+    if settings.event_bus_enabled:
+        config = load_config({"RABBITMQ_URL": settings.rabbitmq_url, "SERVICE_NAME": "community"})
+        bus_client = await connect(config)
+        app.state.event_publisher = BusEventPublisher(bus_client)
+    else:
+        app.state.event_publisher = DisabledEventPublisher()
+    yield
+    if bus_client is not None:
+        await bus_client.close()
+
+
+app = FastAPI(title="Discordia — Community Service", lifespan=lifespan)
+
+setup_exception_handlers(app)
 
 setup_exception_handlers(app)
 
