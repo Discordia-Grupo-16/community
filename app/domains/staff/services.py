@@ -9,6 +9,7 @@ from app.domains.staff.schemas import (
     AdminServerResponse,
     PaginationMeta,
 )
+from app.rabbitmq import publish
 
 
 class AdminServerService:
@@ -40,7 +41,7 @@ class AdminServerService:
             meta=PaginationMeta(total=total, limit=limit, offset=offset),
         )
 
-    def delete_server(self, server_id: uuid.UUID):
+    def delete_server(self, server_id: uuid.UUID, x_correlation_id: str):
         server = self.repository.get_server_by_id(server_id)
         if not server:
             raise ProblemException(
@@ -49,3 +50,4 @@ class AdminServerService:
                 detail="El servidor que intenta eliminar no existe.",
             )
         self.repository.delete_server(server)
+        publish("community.server.deleted", {"serverId": str(server.id)}, x_correlation_id)

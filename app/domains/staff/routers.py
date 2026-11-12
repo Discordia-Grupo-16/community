@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Header
 from fastapi import status as http_status
 
 from app.core.error import problem_response_spec
@@ -65,5 +65,6 @@ def list_servers(
 def delete_server(
     service: AdminServerServiceDep,
     serverId: uuid.UUID,
+    x_correlation_id: str = Header(default=""),
 ) -> None:
-    return service.delete_server(serverId)
+    return service.delete_server(serverId, x_correlation_id)
