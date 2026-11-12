@@ -31,6 +31,8 @@ app = FastAPI(title="Discordia — Community Service", lifespan=lifespan)
 
 setup_exception_handlers(app)
 
+setup_exception_handlers(app)
+
 app.include_router(servers.router)
 app.include_router(roles.router)
 app.include_router(members.router)

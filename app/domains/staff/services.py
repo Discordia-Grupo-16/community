@@ -18,10 +18,8 @@ class AdminServerService:
     ) -> AdminServerListResponse:
         term = search.strip() if search else None
 
-        # El repositorio devuelve una lista de tuplas (Server, member_count) y el total
         results, total = self.repository.list_servers(search=term, limit=limit, offset=offset)
 
-        # Mapeamos los resultados al esquema de respuesta
         data = [
             AdminServerResponse(
                 id=server.id,

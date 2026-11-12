@@ -23,14 +23,11 @@ class AdminServerRepository:
         filters = []
         if search:
             pattern = f"%{escape_like(search)}%"
-            # Filtrado por coincidencia de nombre (CA 2)
             filters.append(Server.name.ilike(pattern, escape="\\"))
 
-        # Obtenemos el total de registros para la paginación
         total_stmt = select(func.count()).select_from(Server).where(*filters)
         total = self.session.execute(total_stmt).scalar_one()
 
-        # Obtenemos los servidores junto con el conteo de sus miembros
         stmt = (
             select(Server, func.count(ServerMember.id).label("member_count"))
             .outerjoin(Server.members)
