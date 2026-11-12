@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Header
+from fastapi import APIRouter, Depends, Header, Query
 from fastapi import status as http_status
 
 from app.core.error import problem_response_spec
