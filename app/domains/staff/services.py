@@ -56,7 +56,7 @@ class AdminServerService:
             "community.server.deleted", {"serverId": str(server.id)}, x_correlation_id
         )
 
-    def suspend_server(self, server_id: uuid.UUID, x_correlation_id: str):
+    def update_server_suspension(self, server_id: uuid.UUID, x_correlation_id: str, suspension: bool):
         server = self.repository.get_server_by_id(server_id)
         if not server:
             raise ProblemException(
@@ -64,7 +64,7 @@ class AdminServerService:
                 title="Servidor no encontrado",
                 detail="El servidor que intenta eliminar no existe.",
             )
-        server.is_suspended = True
+        server.is_suspended = suspension
         self.repository.update_server(server)
         self.publisher.publish(
             "community.server.suspended", {"serverId": str(server.id)}, x_correlation_id
