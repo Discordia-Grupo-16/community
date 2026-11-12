@@ -10,6 +10,7 @@ from app.dependencies import require_staff
 from app.domains.staff.repositories import AdminServerRepository
 from app.domains.staff.schemas import AdminServerListResponse
 from app.domains.staff.services import AdminServerService
+from app.rabbitmq import publish
 
 router = APIRouter(
     prefix="/admin/servers",
@@ -67,4 +68,6 @@ def delete_server(
     serverId: uuid.UUID,
     x_correlation_id: str = Header(default=""),
 ) -> None:
-    return service.delete_server(serverId, x_correlation_id)
+    service.delete_server(serverId)
+    publish("community.server.deleted", {"serverId": str(serverId)}, x_correlation_id)
+    return
