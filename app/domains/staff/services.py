@@ -56,7 +56,9 @@ class AdminServerService:
             "community.server.deleted", {"serverId": str(server.id)}, x_correlation_id
         )
 
-    def update_server_suspension(self, server_id: uuid.UUID, x_correlation_id: str, suspension: bool):
+    def update_server_suspension(
+        self, server_id: uuid.UUID, x_correlation_id: str, suspension: bool
+    ):
         server = self.repository.get_server_by_id(server_id)
         if not server:
             raise ProblemException(

@@ -3,7 +3,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query
 from fastapi import status as http_status
-from sqlalchemy.orm import decl_api
 
 from app.core.error import problem_response_spec
 from app.database import SessionDep
@@ -96,20 +95,21 @@ def suspend_server(
 ) -> AdminServerResponse:
     return service.update_server_suspension(serverId, x_correlation_id, suspension=True)
 
-@router.delete("/{serverId}/suspension",
-               summary="Eliminar suspension a un servidor",
-               status_code=http_status.HTTP_200_OK,
-               response_model=AdminServerResponse,
-               responses={
-                   http_status.HTTP_403_FORBIDDEN: problem_response_spec(
-                       "El usuario autenticado no tiene rol de staff"
-                   ),
-                   http_status.HTTP_422_UNPROCESSABLE_ENTITY: problem_response_spec("Parametros invalidos"),
-                   http_status.HTTP_404_NOT_FOUND: problem_response_spec("El servidor no fue encontrado"),
-               },)
+
+@router.delete(
+    "/{serverId}/suspension",
+    summary="Eliminar suspension a un servidor",
+    status_code=http_status.HTTP_200_OK,
+    response_model=AdminServerResponse,
+    responses={
+        http_status.HTTP_403_FORBIDDEN: problem_response_spec(
+            "El usuario autenticado no tiene rol de staff"
+        ),
+        http_status.HTTP_422_UNPROCESSABLE_ENTITY: problem_response_spec("Parametros invalidos"),
+        http_status.HTTP_404_NOT_FOUND: problem_response_spec("El servidor no fue encontrado"),
+    },
+)
 def reactivate_server(
-        service: AdminServerServiceDep,
-        serverId: uuid.UUID,
-        x_correlation_id: str = Header(default="")
+    service: AdminServerServiceDep, serverId: uuid.UUID, x_correlation_id: str = Header(default="")
 ) -> AdminServerResponse:
     return service.update_server_suspension(serverId, x_correlation_id, suspension=False)

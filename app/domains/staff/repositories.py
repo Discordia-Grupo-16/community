@@ -50,6 +50,6 @@ class AdminServerRepository:
         self.session.delete(server)
         self.session.commit()
 
-    def update_server(self, server:Server):
+    def update_server(self, server: Server):
         self.session.add(server)
         self.session.commit()
