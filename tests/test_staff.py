@@ -233,6 +233,67 @@ def test_suspended_server_is_hidden_from_user_server_list(
     assert server_id not in [server["id"] for server in list_response.json()["data"]]
 
 
+def test_staff_can_remove_server_suspension_and_user_can_list_it(
+    staff_client: TestClient, auth_headers: dict
+):
+    server_id = _create_server(staff_client, auth_headers, f"Reactivated server {uuid.uuid4()}")
+    suspend_response = staff_client.post(
+        f"/admin/servers/{server_id}/suspension",
+        headers=_staff_headers(),
+    )
+    assert suspend_response.status_code == 200
+    assert suspend_response.json()["is_suspended"] is True
+
+    reactivate_response = staff_client.delete(
+        f"/admin/servers/{server_id}/suspension",
+        headers=_staff_headers(),
+    )
+
+    assert reactivate_response.status_code == 200
+    assert reactivate_response.json()["is_suspended"] is False
+
+    list_response = staff_client.get("/servers/", headers=auth_headers)
+
+    assert list_response.status_code == 200
+    assert server_id in [server["id"] for server in list_response.json()["data"]]
+
+
+def test_removing_server_suspension_requires_staff_role(
+    staff_client: TestClient, auth_headers: dict
+):
+    server_id = _create_server(staff_client, auth_headers, f"Protected reactivation {uuid.uuid4()}")
+    staff_client.post(
+        f"/admin/servers/{server_id}/suspension",
+        headers=_staff_headers(),
+    )
+
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}/suspension",
+        headers={"X-User-Role": "user"},
+    )
+
+    assert response.status_code == 403
+    _assert_problem_response(
+        response,
+        title="Acceso denegado",
+        detail="Esta acción requiere el rol de staff de la plataforma.",
+    )
+
+
+def test_staff_cannot_remove_suspension_from_nonexistent_server(staff_client: TestClient):
+    response = staff_client.delete(
+        f"/admin/servers/{uuid.uuid4()}/suspension",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 404
+    _assert_problem_response(
+        response,
+        title="Servidor no encontrado",
+        detail="El servidor que intenta eliminar no existe.",
+    )
+
+
 def test_staff_server_list_orders_by_created_at_desc(staff_client: TestClient, auth_headers: dict):
     prefix = f"Created order {uuid.uuid4()}"
     older_id = _create_server(staff_client, auth_headers, f"{prefix} older")
