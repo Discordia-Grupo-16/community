@@ -1,6 +1,5 @@
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -57,9 +56,7 @@ def test_create_category_name_normalized(client: TestClient, auth_headers: dict)
 
 def test_create_category_empty_name_is_422(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.post(
-        f"/servers/{server_id}/categories/", data={"name": ""}, headers=auth_headers
-    )
+    res = client.post(f"/servers/{server_id}/categories/", data={"name": ""}, headers=auth_headers)
     assert res.status_code == 422
 
 
@@ -75,18 +72,14 @@ def test_create_category_name_too_long_is_422(client: TestClient, auth_headers: 
 
 def test_create_category_duplicate_name_is_409(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    client.post(
-        f"/servers/{server_id}/categories/", data={"name": "Dup"}, headers=auth_headers
-    )
+    client.post(f"/servers/{server_id}/categories/", data={"name": "Dup"}, headers=auth_headers)
     res = client.post(
         f"/servers/{server_id}/categories/", data={"name": "Dup"}, headers=auth_headers
     )
     assert res.status_code == 409
 
 
-def test_create_category_no_permission_is_403(
-    client: TestClient, auth_headers: dict, db: Session
-):
+def test_create_category_no_permission_is_403(client: TestClient, auth_headers: dict, db: Session):
     server_id = _create_server(client, auth_headers)
     viewer_id = uuid.uuid4()
     db.add(models.ServerMember(server_id=uuid.UUID(server_id), user_id=viewer_id))
@@ -110,9 +103,7 @@ def test_create_category_server_not_found_is_404(client: TestClient, auth_header
 def test_create_category_non_member_is_403(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     other = {"X-User-Id": str(uuid.uuid4())}
-    res = client.post(
-        f"/servers/{server_id}/categories/", data={"name": "X"}, headers=other
-    )
+    res = client.post(f"/servers/{server_id}/categories/", data={"name": "X"}, headers=other)
     assert res.status_code == 403
 
 
@@ -168,9 +159,7 @@ def test_rename_category_empty_name_is_422(client: TestClient, auth_headers: dic
 
 def test_rename_category_duplicate_is_409(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    client.post(
-        f"/servers/{server_id}/categories/", data={"name": "Taken"}, headers=auth_headers
-    )
+    client.post(f"/servers/{server_id}/categories/", data={"name": "Taken"}, headers=auth_headers)
     cat_id = client.post(
         f"/servers/{server_id}/categories/", data={"name": "Mine"}, headers=auth_headers
     ).json()["data"]["id"]
@@ -193,9 +182,7 @@ def test_rename_category_not_found_is_404(client: TestClient, auth_headers: dict
     assert res.status_code == 404
 
 
-def test_rename_category_no_permission_is_403(
-    client: TestClient, auth_headers: dict, db: Session
-):
+def test_rename_category_no_permission_is_403(client: TestClient, auth_headers: dict, db: Session):
     server_id = _create_server(client, auth_headers)
     cat_id = client.post(
         f"/servers/{server_id}/categories/", data={"name": "Cat"}, headers=auth_headers
@@ -223,9 +210,7 @@ def test_delete_category_success(client: TestClient, auth_headers: dict):
         f"/servers/{server_id}/categories/", data={"name": "ToDelete"}, headers=auth_headers
     ).json()["data"]["id"]
 
-    res = client.delete(
-        f"/servers/{server_id}/categories/{cat_id}", headers=auth_headers
-    )
+    res = client.delete(f"/servers/{server_id}/categories/{cat_id}", headers=auth_headers)
     assert res.status_code == 204
 
 
@@ -238,9 +223,9 @@ def test_delete_category_uncategorizes_its_channels(
     ).json()["data"]["id"]
 
     # Mover un canal a la categoría
-    channel_id = client.get(
-        f"/servers/{server_id}", headers=auth_headers
-    ).json()["data"]["channels"][0]["id"]
+    channel_id = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"][
+        "channels"
+    ][0]["id"]
     client.patch(
         f"/servers/{server_id}/channels/{channel_id}",
         data={"category_id": cat_id},
@@ -256,15 +241,11 @@ def test_delete_category_uncategorizes_its_channels(
 
 def test_delete_category_not_found_is_404(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    res = client.delete(
-        f"/servers/{server_id}/categories/{uuid.uuid4()}", headers=auth_headers
-    )
+    res = client.delete(f"/servers/{server_id}/categories/{uuid.uuid4()}", headers=auth_headers)
     assert res.status_code == 404
 
 
-def test_delete_category_no_permission_is_403(
-    client: TestClient, auth_headers: dict, db: Session
-):
+def test_delete_category_no_permission_is_403(client: TestClient, auth_headers: dict, db: Session):
     server_id = _create_server(client, auth_headers)
     cat_id = client.post(
         f"/servers/{server_id}/categories/", data={"name": "Cat"}, headers=auth_headers
@@ -290,9 +271,9 @@ def test_move_channel_to_category(client: TestClient, auth_headers: dict):
     cat_id = client.post(
         f"/servers/{server_id}/categories/", data={"name": "Cat"}, headers=auth_headers
     ).json()["data"]["id"]
-    channel_id = client.get(
-        f"/servers/{server_id}", headers=auth_headers
-    ).json()["data"]["channels"][0]["id"]
+    channel_id = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"][
+        "channels"
+    ][0]["id"]
 
     res = client.patch(
         f"/servers/{server_id}/channels/{channel_id}",
@@ -305,9 +286,9 @@ def test_move_channel_to_category(client: TestClient, auth_headers: dict):
 
 def test_move_channel_to_nonexistent_category_is_404(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    channel_id = client.get(
-        f"/servers/{server_id}", headers=auth_headers
-    ).json()["data"]["channels"][0]["id"]
+    channel_id = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"][
+        "channels"
+    ][0]["id"]
 
     res = client.patch(
         f"/servers/{server_id}/channels/{channel_id}",
@@ -317,6 +298,44 @@ def test_move_channel_to_nonexistent_category_is_404(client: TestClient, auth_he
     assert res.status_code == 404
 
 
+def test_remove_channel_from_category(client: TestClient, auth_headers: dict):
+    server_id = _create_server(client, auth_headers)
+    cat_id = client.post(
+        f"/servers/{server_id}/categories/", data={"name": "Cat"}, headers=auth_headers
+    ).json()["data"]["id"]
+    channel_id = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"][
+        "channels"
+    ][0]["id"]
+
+    client.patch(
+        f"/servers/{server_id}/channels/{channel_id}",
+        data={"category_id": cat_id},
+        headers=auth_headers,
+    )
+
+    res = client.patch(
+        f"/servers/{server_id}/channels/{channel_id}",
+        data={"category_id": ""},
+        headers=auth_headers,
+    )
+    assert res.status_code == 200
+    assert res.json()["data"]["category_id"] is None
+
+
+def test_move_channel_invalid_category_id_is_422(client: TestClient, auth_headers: dict):
+    server_id = _create_server(client, auth_headers)
+    channel_id = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"][
+        "channels"
+    ][0]["id"]
+
+    res = client.patch(
+        f"/servers/{server_id}/channels/{channel_id}",
+        data={"category_id": "not-a-uuid"},
+        headers=auth_headers,
+    )
+    assert res.status_code == 422
+
+
 # ──────────────────────────────────────────────
 # ServerOut incluye categorías
 # ──────────────────────────────────────────────
@@ -324,12 +343,8 @@ def test_move_channel_to_nonexistent_category_is_404(client: TestClient, auth_he
 
 def test_server_out_includes_categories(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    client.post(
-        f"/servers/{server_id}/categories/", data={"name": "Alpha"}, headers=auth_headers
-    )
-    client.post(
-        f"/servers/{server_id}/categories/", data={"name": "Beta"}, headers=auth_headers
-    )
+    client.post(f"/servers/{server_id}/categories/", data={"name": "Alpha"}, headers=auth_headers)
+    client.post(f"/servers/{server_id}/categories/", data={"name": "Beta"}, headers=auth_headers)
 
     body = client.get(f"/servers/{server_id}", headers=auth_headers).json()["data"]
 
@@ -340,9 +355,7 @@ def test_server_out_includes_categories(client: TestClient, auth_headers: dict):
 
 def test_server_list_includes_categories(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
-    client.post(
-        f"/servers/{server_id}/categories/", data={"name": "Cat"}, headers=auth_headers
-    )
+    client.post(f"/servers/{server_id}/categories/", data={"name": "Cat"}, headers=auth_headers)
 
     listed = client.get("/servers/", headers=auth_headers).json()["data"]
     mine = next(s for s in listed if s["id"] == server_id)
