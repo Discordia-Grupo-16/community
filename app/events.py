@@ -1,7 +1,7 @@
+import asyncio
 import logging
 from typing import Any, Protocol
 
-import anyio.from_thread
 from discordia_pubsub import Bus, new_envelope
 from fastapi import Request
 
@@ -17,13 +17,14 @@ class EventPublisher(Protocol):
 class BusEventPublisher:
     """Publishes from community's sync handlers through the async pubsub client.
 
-    FastAPI runs sync endpoints in an anyio worker thread; anyio.from_thread.run hands the
-    coroutine back to the event loop that owns the broker connection. Best effort:
-    a failure is logged, never raised.
+    Captures the running event loop at construction time (inside the async lifespan)
+    and uses run_coroutine_threadsafe to hand the coroutine back to that loop from
+    any sync endpoint thread. Best effort: a failure is logged, never raised.
     """
 
     def __init__(self, bus: Bus) -> None:
         self._bus = bus
+        self._loop = asyncio.get_event_loop()
 
     def publish(self, event_type: str, data: dict[str, Any], correlation_id: str = "") -> None:
         try:
@@ -31,17 +32,22 @@ class BusEventPublisher:
         except Exception:
             logger.exception("event not built", extra={"eventType": event_type})
             return
-        try:
-            anyio.from_thread.run(self._bus.publish, event)
-        except Exception:
-            logger.exception(
-                "event publish failed",
-                extra={
-                    "eventType": event_type,
-                    "eventId": event.event_id,
-                    "correlationId": event.correlation_id,
-                },
-            )
+
+        def _on_done(future: asyncio.Future) -> None:
+            exc = future.exception()
+            if exc:
+                logger.error(
+                    "event publish failed",
+                    exc_info=exc,
+                    extra={
+                        "eventType": event_type,
+                        "eventId": event.event_id,
+                        "correlationId": event.correlation_id,
+                    },
+                )
+
+        future = asyncio.run_coroutine_threadsafe(self._bus.publish(event), self._loop)
+        future.add_done_callback(_on_done)
 
 
 class DisabledEventPublisher:
