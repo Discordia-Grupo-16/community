@@ -10,6 +10,7 @@ from app.dependencies import require_staff
 from app.domains.staff.repositories import AdminServerRepository
 from app.domains.staff.schemas import AdminServerListResponse
 from app.domains.staff.services import AdminServerService
+from app.events import get_event_publisher
 
 router = APIRouter(
     prefix="/admin/servers",
@@ -20,7 +21,8 @@ router = APIRouter(
 
 def get_admin_server_service(session: SessionDep) -> AdminServerService:
     repository = AdminServerRepository(session)
-    return AdminServerService(repository)
+    publisher = get_event_publisher()
+    return AdminServerService(repository, publisher)
 
 
 AdminServerServiceDep = Annotated[AdminServerService, Depends(get_admin_server_service)]

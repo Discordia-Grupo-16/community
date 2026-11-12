@@ -9,12 +9,13 @@ from app.domains.staff.schemas import (
     AdminServerResponse,
     PaginationMeta,
 )
-from app.events import publish
+from app.events import EventPublisher
 
 
 class AdminServerService:
-    def __init__(self, repository: AdminServerRepository):
+    def __init__(self, repository: AdminServerRepository, publisher: EventPublisher):
         self.repository = repository
+        self.publisher = publisher
 
     def list_servers(
         self,
@@ -50,4 +51,6 @@ class AdminServerService:
                 detail="El servidor que intenta eliminar no existe.",
             )
         self.repository.delete_server(server)
-        publish("community.server.deleted", {"serverId": str(server.id)}, x_correlation_id)
+        self.publisher.publish(
+            "community.server.deleted", {"serverId": str(server.id)}, x_correlation_id
+        )
