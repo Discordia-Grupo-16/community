@@ -68,9 +68,14 @@ class AdminServerService:
             )
         server.is_suspended = suspension
         self.repository.update_server(server)
-        self.publisher.publish(
-            "community.server.suspended", {"serverId": str(server.id)}, x_correlation_id
-        )
+        if suspension:
+            self.publisher.publish(
+                "community.server.suspended", {"serverId": str(server.id)}, x_correlation_id
+            )
+        else:
+            self.publisher.publish(
+                "community.server.reactivated", {"serverId": str(server.id)}, x_correlation_id
+            )
         return AdminServerResponse(
             id=server.id,
             name=server.name,
