@@ -160,7 +160,9 @@ def test_staff_can_list_servers_with_member_counts(
     servers = {server["id"]: server for server in body["data"]}
     assert servers[first_id]["name"] == first_name
     assert servers[first_id]["memberCount"] == 2
+    assert servers[first_id]["is_suspended"] is False
     assert servers[second_id]["memberCount"] == 1
+    assert servers[second_id]["is_suspended"] is False
     assert body["meta"]["total"] >= 2
     assert body["meta"]["limit"] == 20
     assert body["meta"]["offset"] == 0
@@ -184,6 +186,51 @@ def test_staff_server_without_extra_members_has_member_count_one(
     assert len(servers) == 1
     assert servers[0]["id"] == server_id
     assert servers[0]["memberCount"] == 1
+    assert servers[0]["is_suspended"] is False
+
+
+def test_staff_can_suspend_server_and_list_shows_suspended(
+    staff_client: TestClient, auth_headers: dict
+):
+    name = f"Suspended server {uuid.uuid4()}"
+    server_id = _create_server(staff_client, auth_headers, name)
+
+    suspend_response = staff_client.post(
+        f"/admin/servers/{server_id}/suspension",
+        headers=_staff_headers(),
+    )
+
+    assert suspend_response.status_code == 200
+    assert suspend_response.json()["is_suspended"] is True
+
+    list_response = staff_client.get(
+        "/admin/servers",
+        params={"search": name},
+        headers=_staff_headers(),
+    )
+
+    assert list_response.status_code == 200
+    servers = list_response.json()["data"]
+    assert len(servers) == 1
+    assert servers[0]["id"] == server_id
+    assert servers[0]["is_suspended"] is True
+
+
+def test_suspended_server_is_hidden_from_user_server_list(
+    staff_client: TestClient, auth_headers: dict
+):
+    server_id = _create_server(staff_client, auth_headers, f"Hidden server {uuid.uuid4()}")
+
+    suspend_response = staff_client.post(
+        f"/admin/servers/{server_id}/suspension",
+        headers=_staff_headers(),
+    )
+    assert suspend_response.status_code == 200
+
+    list_response = staff_client.get("/servers/", headers=auth_headers)
+
+    assert list_response.status_code == 200
+    assert server_id not in [server["id"] for server in list_response.json()["data"]]
 
 
 def test_staff_server_list_orders_by_created_at_desc(staff_client: TestClient, auth_headers: dict):
