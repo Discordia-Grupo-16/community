@@ -18,8 +18,18 @@ class Server(Base):
     is_suspended = Column(Boolean, default=False)
     created_at = Column(DateTime, default=utcnow)
 
-    channels = relationship("Channel", back_populates="server", cascade="all, delete-orphan", passive_deletes=True)
-    members = relationship("ServerMember", back_populates="server", cascade="all, delete-orphan", passive_deletes=True)
-    roles = relationship("Role", back_populates="server", cascade="all, delete-orphan", passive_deletes=True)
-    invitations = relationship("Invitation", back_populates="server", cascade="all, delete-orphan", passive_deletes=True)
-    bans = relationship("BannedMember", back_populates="server", cascade="all, delete-orphan", passive_deletes=True)
+    channels = relationship(
+        "Channel", back_populates="server", cascade="all, delete-orphan", passive_deletes=True
+    )
+    members = relationship(
+        "ServerMember", back_populates="server", cascade="all, delete-orphan", passive_deletes=True
+    )
+    roles = relationship(
+        "Role", back_populates="server", cascade="all, delete-orphan", passive_deletes=True
+    )
+    invitations = relationship(
+        "Invitation", back_populates="server", cascade="all, delete-orphan", passive_deletes=True
+    )
+    bans = relationship(
+        "BannedMember", back_populates="server", cascade="all, delete-orphan", passive_deletes=True
+    )
