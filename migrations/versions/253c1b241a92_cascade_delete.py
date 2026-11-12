@@ -9,8 +9,6 @@ Create Date: 2026-11-11 17:06:08.494871
 from typing import Sequence, Union
 
 from alembic import op
-import sqlalchemy as sa
-
 
 revision: str = "253c1b241a92"
 down_revision: Union[str, None] = "c3e5f7a9b1d2"
