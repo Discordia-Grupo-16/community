@@ -89,6 +89,8 @@ Cada operación que modifica estado publica un evento al exchange `discordia.eve
 | `community.channel.created` | Se crea un canal |
 | `community.channel.updated` | Se edita un canal |
 | `community.channel.deleted` | Se elimina un canal |
+| `community.server.ownership-transfer-changed` | Se propone, se cancela o se rechaza una transferencia de propiedad, o se cancela sola porque el destinatario dejó el servidor (SCRUM-35) |
+| `community.server.ownership-transferred` | El destinatario acepta la transferencia y pasa a ser el owner; va junto con `community.member.permissions-changed` de los dos (SCRUM-35) |
 
 El servicio no arranca si RabbitMQ no está disponible: `connect()` falla en el lifespan. El `restart: unless-stopped` del docker-compose recupera el contenedor cuando el broker levanta.
 

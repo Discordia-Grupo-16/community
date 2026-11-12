@@ -11,6 +11,8 @@ from app.events import BusEventPublisher, DisabledEventPublisher
 from app.routers import bans, channels, members, roles, servers
 from app.routers.invitations import join_router as invitations_join_router
 from app.routers.invitations import router as invitations_router
+from app.routers.ownership import me_router as ownership_me_router
+from app.routers.ownership import router as ownership_router
 
 
 @asynccontextmanager
@@ -40,6 +42,8 @@ app.include_router(bans.router)
 app.include_router(channels.router)
 app.include_router(invitations_router)
 app.include_router(invitations_join_router)
+app.include_router(ownership_router)
+app.include_router(ownership_me_router)
 app.include_router(staff_router)
 
 

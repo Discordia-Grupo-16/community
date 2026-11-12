@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
-from app import models, moderation, permissions
+from app import models, moderation, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.events import EventPublisher, get_event_publisher
@@ -85,7 +85,7 @@ def kick_member(
     Publishes `community.member.left` with `reason: "kicked"` after the commit
     (D3), the same event as leaving and banning.
     """
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
@@ -99,8 +99,11 @@ def kick_member(
     )
 
     db.delete(member)
+    transfer = ownership.cancel_on_departure(db, server_id, user_id)
     db.commit()
 
     moderation.announce_member_left(
         server_id, user_id, moderation.REASON_KICKED, x_correlation_id, publisher
     )
+    if transfer is not None:
+        ownership.announce_changed(transfer, x_correlation_id, publisher)
