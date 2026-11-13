@@ -32,6 +32,7 @@ class Server(Base):
     )
     bans = relationship(
         "BannedMember", back_populates="server", cascade="all, delete-orphan", passive_deletes=True
+    )
     ownership_transfers = relationship(
         "OwnershipTransfer", back_populates="server", cascade="all, delete-orphan"
     )
