@@ -8,6 +8,7 @@ from app.config import settings
 from app.core.error import setup_exception_handlers
 from app.domains.staff.routers import router as staff_router
 from app.events import BusEventPublisher, DisabledEventPublisher
+from app.integrations.cloudinary import init_cloudinary
 from app.routers import bans, channels, members, roles, servers
 from app.routers.invitations import join_router as invitations_join_router
 from app.routers.invitations import router as invitations_router
@@ -17,6 +18,7 @@ from app.routers.ownership import router as ownership_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    init_cloudinary()
     bus_client = None
     if settings.event_bus_enabled:
         config = load_config({"RABBITMQ_URL": settings.rabbitmq_url, "SERVICE_NAME": "community"})

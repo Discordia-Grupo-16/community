@@ -15,6 +15,7 @@ class Server(Base):
     description = Column(Text, nullable=True)
     owner_id = Column(UUID(as_uuid=True), nullable=False)
     avatar_url = Column(String(500), nullable=True)
+    banner_url = Column(String(500), nullable=True)
     is_suspended = Column(Boolean, default=False)
     created_at = Column(DateTime, default=utcnow)
 
