@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 def _create_server(client: TestClient, headers: dict, name: str = "Test Server") -> str:
     res = client.post("/servers/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 # ──────────────────────────────────────────────
@@ -20,7 +20,7 @@ def test_create_invitation_no_limits(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
     assert res.status_code == 201
-    data = res.json()
+    data = res.json()["data"]
     assert data["code"]
     assert data["expires_at"] is None
     assert data["max_uses"] is None
@@ -35,7 +35,7 @@ def test_create_invitation_with_expiration(client: TestClient, auth_headers: dic
         headers=auth_headers,
     )
     assert res.status_code == 201
-    assert res.json()["expires_at"] is not None
+    assert res.json()["data"]["expires_at"] is not None
 
 
 def test_create_invitation_with_max_uses(client: TestClient, auth_headers: dict):
@@ -46,7 +46,7 @@ def test_create_invitation_with_max_uses(client: TestClient, auth_headers: dict)
         headers=auth_headers,
     )
     assert res.status_code == 201
-    assert res.json()["max_uses"] == 10
+    assert res.json()["data"]["max_uses"] == 10
 
 
 def test_create_invitation_with_all_options(client: TestClient, auth_headers: dict):
@@ -57,7 +57,7 @@ def test_create_invitation_with_all_options(client: TestClient, auth_headers: di
         headers=auth_headers,
     )
     assert res.status_code == 201
-    data = res.json()
+    data = res.json()["data"]
     assert data["expires_at"] is not None
     assert data["max_uses"] == 5
 
@@ -86,7 +86,7 @@ def test_create_invitation_codes_are_unique(client: TestClient, auth_headers: di
     for _ in range(5):
         res = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
         assert res.status_code == 201
-        codes.add(res.json()["code"])
+        codes.add(res.json()["data"]["code"])
     assert len(codes) == 5
 
 
@@ -108,7 +108,7 @@ def test_create_invitation_server_not_found(client: TestClient, auth_headers: di
 def test_revoke_invitation_success(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
-    code = res.json()["code"]
+    code = res.json()["data"]["code"]
     res = client.delete(f"/servers/{server_id}/invitations/{code}", headers=auth_headers)
     assert res.status_code == 204
 
@@ -116,7 +116,7 @@ def test_revoke_invitation_success(client: TestClient, auth_headers: dict):
 def test_revoke_invitation_no_longer_valid(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
-    code = res.json()["code"]
+    code = res.json()["data"]["code"]
     client.delete(f"/servers/{server_id}/invitations/{code}", headers=auth_headers)
     res = client.delete(f"/servers/{server_id}/invitations/{code}", headers=auth_headers)
     assert res.status_code == 404
@@ -125,7 +125,7 @@ def test_revoke_invitation_no_longer_valid(client: TestClient, auth_headers: dic
 def test_revoke_invitation_non_owner_forbidden(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
-    code = res.json()["code"]
+    code = res.json()["data"]["code"]
     other = {"X-User-Id": str(uuid.uuid4())}
     res = client.delete(f"/servers/{server_id}/invitations/{code}", headers=other)
     assert res.status_code == 403
@@ -140,7 +140,7 @@ def test_list_invitations(client: TestClient, auth_headers: dict):
     client.post(f"/servers/{server_id}/invitations/", headers=auth_headers)
     res = client.get(f"/servers/{server_id}/invitations/", headers=auth_headers)
     assert res.status_code == 200
-    assert len(res.json()) == 2
+    assert len(res.json()["data"]) == 2
 
 
 # ──────────────────────────────────────────────
@@ -151,7 +151,7 @@ def test_list_invitations(client: TestClient, auth_headers: dict):
 def _create_invitation(client: TestClient, headers: dict, server_id: str, **kwargs) -> str:
     res = client.post(f"/servers/{server_id}/invitations/", data=kwargs, headers=headers)
     assert res.status_code == 201
-    return res.json()["code"]
+    return res.json()["data"]["code"]
 
 
 # --- CA 1: Successful join ---
@@ -163,7 +163,7 @@ def test_join_server_success(client: TestClient, auth_headers: dict):
     other = {"X-User-Id": str(uuid.uuid4())}
     res = client.post(f"/invites/{code}/accept", headers=other)
     assert res.status_code == 200
-    assert res.json()["user_id"] == other["X-User-Id"]
+    assert res.json()["data"]["user_id"] == other["X-User-Id"]
 
 
 def test_join_increments_uses(client: TestClient, auth_headers: dict):
@@ -171,7 +171,7 @@ def test_join_increments_uses(client: TestClient, auth_headers: dict):
     code = _create_invitation(client, auth_headers, server_id)
     client.post(f"/invites/{code}/accept", headers={"X-User-Id": str(uuid.uuid4())})
     res = client.get(f"/servers/{server_id}/invitations/", headers=auth_headers)
-    assert res.json()[0]["uses"] == 1
+    assert res.json()["data"][0]["uses"] == 1
 
 
 # --- CA 2: Invalid invitation ---
@@ -236,7 +236,7 @@ def test_join_already_member_does_not_duplicate(client: TestClient, auth_headers
     client.post(f"/invites/{code}/accept", headers=other)
     client.post(f"/invites/{code}/accept", headers=other)
     res = client.get(f"/servers/{server_id}/invitations/", headers=auth_headers)
-    assert res.json()[0]["uses"] == 1  # uses only incremented once
+    assert res.json()["data"][0]["uses"] == 1  # uses only incremented once
 
 
 # --- CA 4: Banned user ---

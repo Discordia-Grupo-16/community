@@ -1,9 +1,13 @@
 import uuid
+from typing import Annotated
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import permissions
+from app.core.error import ProblemException
+
+STAFF_ROLE = "staff"
 
 
 def get_current_user(x_user_id: str = Header(...)) -> uuid.UUID:
@@ -28,3 +32,13 @@ def require_permission(
     """
     if not permissions.member_has(db, server, user_id, permission):
         raise HTTPException(status_code=403, detail=detail)
+
+
+def require_staff(x_user_role: Annotated[str | None, Header()] = None) -> None:
+    """Backoffice endpoints: the gateway forwards the JWT role in X-User-Role."""
+    if x_user_role != STAFF_ROLE:
+        raise ProblemException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            title="Acceso denegado",
+            detail="Esta acción requiere el rol de staff de la plataforma.",
+        )

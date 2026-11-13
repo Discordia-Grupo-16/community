@@ -1,33 +1,25 @@
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models, permissions
-
-
-@pytest.fixture
-def published(monkeypatch):
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.routers.roles.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
-    monkeypatch.setattr("app.routers.servers.publish", lambda *a, **k: None)
-    return events
+from app.main import app
+from tests.conftest import engine
 
 
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _member(db: Session, server_id: str, user_id: uuid.UUID):
@@ -303,6 +295,98 @@ def test_nobody_can_touch_the_owner_roles(
     res = client.put(_url(server_id, writer, owner_id), headers=auth_headers)
 
     assert res.status_code == 403
+
+
+# --- Carreras con el commit ---
+#
+# Un test sincrónico no puede tener dos requests en vuelo, así que se fuerza el
+# IntegrityError que la base devolvería al commitear. Lo que pase "mientras
+# tanto" (el rol eliminado, el miembro que se fue) se hace por otra conexión,
+# como lo haría la otra request. El miembro se commitea antes: el rollback del
+# endpoint deshace lo que la sesión del test todavía no commiteó.
+
+
+def _as_the_api_answers() -> TestClient:
+    # Con las mismas dependencias que `client`, pero un error sin atrapar llega
+    # como el 500 que vería el front en vez de cortar el test.
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def _fail_commit_after(monkeypatch, meanwhile=None):
+    def failing_commit(self):
+        if meanwhile:
+            with engine.begin() as other:
+                meanwhile(other)
+        raise IntegrityError("insert into member_roles", None, Exception("violates constraint"))
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+
+
+def test_assigning_a_role_deleted_meanwhile_says_it_no_longer_exists(
+    client: TestClient, auth_headers: dict, published: list, db: Session, monkeypatch
+):
+    # Eliminar el rol bloquea su fila; el INSERT de la asignación espera ese
+    # lock y, cuando la eliminación commitea, falla la clave foránea. Tiene que
+    # ser el mismo 404 que cualquier rol que ya no existe, para que el front
+    # relea las listas.
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+    db.commit()
+    published.clear()
+
+    _fail_commit_after(
+        monkeypatch,
+        lambda other: other.execute(text("DELETE FROM roles WHERE id = :id"), {"id": role_id}),
+    )
+    res = _as_the_api_answers().put(_url(server_id, role_id, target), headers=auth_headers)
+
+    assert res.status_code == 404
+    assert res.json()["detail"] == "Ese rol ya no existe"
+    assert published == []
+
+
+def test_assigning_to_a_member_who_left_meanwhile_says_they_are_not_a_member(
+    client: TestClient, auth_headers: dict, published: list, db: Session, monkeypatch
+):
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+    target = uuid.uuid4()
+    member = _member(db, server_id, target)
+    db.commit()
+    published.clear()
+
+    _fail_commit_after(
+        monkeypatch,
+        lambda other: other.execute(
+            text("DELETE FROM server_members WHERE id = :id"), {"id": member.id}
+        ),
+    )
+    res = _as_the_api_answers().put(_url(server_id, role_id, target), headers=auth_headers)
+
+    assert res.status_code == 404
+    assert res.json()["detail"] == "El usuario no es miembro de este servidor"
+    assert published == []
+
+
+def test_two_simultaneous_assignments_keep_the_promised_idempotency(
+    client: TestClient, auth_headers: dict, published: list, db: Session, monkeypatch
+):
+    # Las dos requests pasan el chequeo de "ya lo tiene" y la segunda choca con
+    # la constraint (member_id, role_id). La que ganó ya asignó y ya anunció.
+    server_id = _server(client, auth_headers)
+    role_id = _role(client, auth_headers, server_id, "Writer")
+    target = uuid.uuid4()
+    _member(db, server_id, target)
+    db.commit()
+    published.clear()
+
+    _fail_commit_after(monkeypatch)
+    res = _as_the_api_answers().put(_url(server_id, role_id, target), headers=auth_headers)
+
+    assert res.status_code == 204
+    assert published == [], "la request que ganó ya anunció el evento"
 
 
 # --- Not found ---

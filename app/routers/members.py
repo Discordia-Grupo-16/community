@@ -3,15 +3,16 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
-from app import models, moderation, permissions
+from app import models, moderation, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.schemas import RoleOut, ServerMemberOut
+from app.events import EventPublisher, get_event_publisher
+from app.schemas import DataResponse, RoleOut, ServerMemberOut
 
 router = APIRouter(prefix="/servers/{server_id}/members", tags=["members"])
 
 
-@router.get("/", response_model=list[ServerMemberOut])
+@router.get("/", response_model=DataResponse[list[ServerMemberOut]])
 def list_members(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -48,17 +49,19 @@ def list_members(
 
     # Los roles se traen en la misma consulta: uno por miembro serían tantas
     # consultas como miembros tenga el servidor.
-    return [
-        ServerMemberOut(
-            user_id=member.user_id,
-            joined_at=member.joined_at,
-            roles=sorted(
-                (RoleOut.model_validate(mr.role) for mr in member.member_roles),
-                key=lambda role: role.position,
-            ),
-        )
-        for member in members
-    ]
+    return {
+        "data": [
+            ServerMemberOut(
+                user_id=member.user_id,
+                joined_at=member.joined_at,
+                roles=sorted(
+                    (RoleOut.model_validate(mr.role) for mr in member.member_roles),
+                    key=lambda role: role.position,
+                ),
+            )
+            for member in members
+        ]
+    }
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -68,6 +71,7 @@ def kick_member(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     """Kicks a member out of the server (SCRUM-68).
 
@@ -81,7 +85,7 @@ def kick_member(
     Publishes `community.member.left` with `reason: "kicked"` after the commit
     (D3), the same event as leaving and banning.
     """
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
@@ -95,6 +99,11 @@ def kick_member(
     )
 
     db.delete(member)
+    transfer = ownership.cancel_on_departure(db, server_id, user_id)
     db.commit()
 
-    moderation.announce_member_left(server_id, user_id, moderation.REASON_KICKED, x_correlation_id)
+    moderation.announce_member_left(
+        server_id, user_id, moderation.REASON_KICKED, x_correlation_id, publisher
+    )
+    if transfer is not None:
+        ownership.announce_changed(transfer, x_correlation_id, publisher)

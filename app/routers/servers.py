@@ -1,14 +1,20 @@
+import asyncio
+import logging
+import time
 import uuid
 
+import cloudinary.uploader
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models, moderation, permissions
+from app import models, moderation, ownership, permissions
 from app.database import get_db
-from app.dependencies import get_current_user
-from app.rabbitmq import publish
-from app.schemas import ServerOut
+from app.dependencies import get_current_user, require_permission
+from app.events import EventPublisher, get_event_publisher
+from app.schemas import DataResponse, ServerOut
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/servers", tags=["servers"])
 
@@ -16,7 +22,7 @@ ALLOWED_ICON_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 MAX_ICON_SIZE_BYTES = 8 * 1024 * 1024  # 8 MB
 
 
-def _validate_icon(icon: UploadFile) -> None:
+def _validate_icon(icon: UploadFile) -> bytes:
     if icon.content_type not in ALLOWED_ICON_TYPES:
         raise HTTPException(
             status_code=422,
@@ -28,7 +34,28 @@ def _validate_icon(icon: UploadFile) -> None:
             status_code=422,
             detail="El ícono no puede superar los 8 MB",
         )
-    icon.file.seek(0)  # resetear para que pueda leerse de nuevo si se necesita
+    return contents
+
+
+async def _upload_image(content: bytes, public_id: str) -> str:
+    try:
+        result = await asyncio.wait_for(
+            asyncio.to_thread(
+                cloudinary.uploader.upload,
+                content,
+                public_id=public_id,
+                overwrite=True,
+                invalidate=True,
+                allowed_formats=["jpg", "jpeg", "png", "gif", "webp"],
+            ),
+            timeout=15.0,
+        )
+        return f"{result.get('secure_url')}?t={int(time.time())}"
+    except TimeoutError:
+        raise HTTPException(status_code=504, detail="La subida de la imagen tardó demasiado.")
+    except Exception:
+        logger.exception("Error uploading image to Cloudinary (public_id=%s)", public_id)
+        raise HTTPException(status_code=503, detail="Error al subir la imagen a la nube.")
 
 
 def _visible(db: Session, server, current_user: uuid.UUID) -> ServerOut:
@@ -62,27 +89,30 @@ def _validate_name(name: str) -> str:
     return name
 
 
-@router.post("/", response_model=ServerOut, status_code=status.HTTP_201_CREATED)
-def create_server(
+@router.post("/", response_model=DataResponse[ServerOut], status_code=status.HTTP_201_CREATED)
+async def create_server(
     name: str = Form(...),
     description: str | None = Form(None),
     icon: UploadFile | None = File(None),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     # CA 2: validar nombre
     name = _validate_name(name)
 
     # CA 3: validar ícono si se envió
+    avatar_url = None
     if icon and icon.filename:
-        _validate_icon(icon)
+        content = _validate_icon(icon)
+        avatar_url = await _upload_image(content, f"discordia/servers/{str(uuid.uuid4())}/icon")
 
     server = models.Server(
         name=name,
         description=description,
         owner_id=current_user,
-        # avatar_url: almacenamiento real pendiente (S3/Cloudinary - tarea de infra)
+        avatar_url=avatar_url,
     )
     db.add(server)
     db.flush()
@@ -121,17 +151,17 @@ def create_server(
 
     db.commit()
     db.refresh(server)
-    publish(
+    publisher.publish(
         "community.server.created",
         {"serverId": str(server.id), "name": name, "ownerId": str(current_user)},
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.member.joined",
         {"serverId": str(server.id), "userId": str(current_user)},
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.channel.created",
         {
             "channelId": str(general_id),
@@ -141,7 +171,7 @@ def create_server(
         },
         x_correlation_id,
     )
-    publish(
+    publisher.publish(
         "community.channel.created",
         {
             "channelId": str(voz_id),
@@ -154,7 +184,7 @@ def create_server(
     # Después de member.joined: primero existe la membresía y después se le
     # fijan los permisos. El owner los tiene todos sin depender de ningún rol,
     # así que `chat` ya lo sabe sin tener que conocer esa regla.
-    publish(
+    publisher.publish(
         permissions.CHANGED_EVENT,
         permissions.changed_event(db, server, [current_user]),
         x_correlation_id,
@@ -162,10 +192,61 @@ def create_server(
     # Por el mismo camino que el resto: el creador es el owner, así que la
     # respuesta ya le dice que puede todo y el cliente no tiene que deducirlo
     # comparando `owner_id` con su propio id.
-    return _visible(db, server, current_user)
+    return {"data": _visible(db, server, current_user)}
 
 
-@router.get("/", response_model=list[ServerOut])
+@router.patch("/{server_id}", response_model=DataResponse[ServerOut])
+async def update_server(
+    server_id: uuid.UUID,
+    name: str | None = Form(None),
+    description: str | None = Form(None),
+    icon: UploadFile | None = File(None),
+    banner: UploadFile | None = File(None),
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
+):
+    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    if not server:
+        raise HTTPException(status_code=404, detail="Servidor no encontrado")
+
+    require_permission(
+        db,
+        server,
+        current_user,
+        permissions.MANAGE_SERVER,
+        "No tenés permiso para editar este servidor",
+    )
+
+    if name is not None:
+        server.name = _validate_name(name)
+
+    if description is not None:
+        server.description = description
+
+    icon_content = _validate_icon(icon) if icon and icon.filename else None
+    banner_content = _validate_icon(banner) if banner and banner.filename else None
+
+    if icon_content is not None:
+        server.avatar_url = await _upload_image(icon_content, f"discordia/servers/{server_id}/icon")
+
+    if banner_content is not None:
+        server.banner_url = await _upload_image(
+            banner_content, f"discordia/servers/{server_id}/banner"
+        )
+
+    db.commit()
+    db.refresh(server)
+    publisher.publish(
+        "community.server.updated",
+        {"serverId": str(server.id), "name": server.name},
+        x_correlation_id,
+    )
+    return {"data": _visible(db, server, current_user)}
+
+
+@router.get("/", response_model=DataResponse[list[ServerOut]])
 def list_my_servers(
     with_user: uuid.UUID | None = Query(None, alias="withUser"),
     db: Session = Depends(get_db),
@@ -174,7 +255,10 @@ def list_my_servers(
     my_server_ids = select(models.ServerMember.server_id).where(
         models.ServerMember.user_id == current_user
     )
-    query = db.query(models.Server).filter(models.Server.id.in_(my_server_ids))
+    query = db.query(models.Server).filter(
+        models.Server.id.in_(my_server_ids),
+        models.Server.is_suspended.isnot(True),
+    )
 
     # SCRUM-26 CA 1: "servidores en común". Una lista vacía y no un 404 si el usuario no
     # existe o no comparte servidores, para no revelar si la cuenta existe.
@@ -187,10 +271,10 @@ def list_my_servers(
     # Un chequeo por servidor: son los del usuario, no todos los del sistema. Sin
     # pasar por `_visible` la respuesta saldría con los objetos del ORM crudos y
     # `my_permissions` quedaría en cero para todos (SCRUM-61).
-    return [_visible(db, server, current_user) for server in query.all()]
+    return {"data": [_visible(db, server, current_user) for server in query.all()]}
 
 
-@router.get("/{server_id}", response_model=ServerOut)
+@router.get("/{server_id}", response_model=DataResponse[ServerOut])
 def get_server(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -211,7 +295,7 @@ def get_server(
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
-    return _visible(db, server, current_user)
+    return {"data": _visible(db, server, current_user)}
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -220,7 +304,7 @@ def delete_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
     if server.owner_id != current_user:
@@ -235,14 +319,15 @@ def leave_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
     if server.owner_id == current_user:
         raise HTTPException(
-            status_code=400,
+            status_code=409,
             detail="El owner debe transferir la propiedad o eliminar el servidor antes de salir",
         )
 
@@ -258,11 +343,14 @@ def leave_server(
         raise HTTPException(status_code=404, detail="No sos miembro de este servidor")
 
     db.delete(member)
+    transfer = ownership.cancel_on_departure(db, server_id, current_user)
     db.commit()
     # Con `reason`, que el contrato del evento declara desde el CP1 y el código
     # no mandaba. Los tres valores posibles son `left`, `kicked` y `banned`
     # (D3): el baneo y la expulsión reutilizan este evento en vez de publicar
     # uno nuevo.
     moderation.announce_member_left(
-        server_id, current_user, moderation.REASON_LEFT, x_correlation_id
+        server_id, current_user, moderation.REASON_LEFT, x_correlation_id, publisher
     )
+    if transfer is not None:
+        ownership.announce_changed(transfer, x_correlation_id, publisher)

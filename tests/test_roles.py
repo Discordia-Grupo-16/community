@@ -8,7 +8,7 @@ from app import permissions
 def _create_server(client: TestClient, headers: dict, name: str = "Test Server") -> str:
     res = client.post("/servers/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 # --- AC 1: Successful creation ---
@@ -20,7 +20,7 @@ def test_create_role_success(client: TestClient, auth_headers: dict):
         f"/servers/{server_id}/roles/", data={"name": "Moderator"}, headers=auth_headers
     )
     assert res.status_code == 201
-    data = res.json()
+    data = res.json()["data"]
     assert data["name"] == "Moderator"
     assert data["permissions"] == 0
     assert data["server_id"] == server_id
@@ -34,22 +34,22 @@ def test_a_new_role_is_born_at_the_bottom(client: TestClient, auth_headers: dict
     res = client.post(f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers)
 
     assert res.status_code == 201
-    assert res.json()["position"] == 1
+    assert res.json()["data"]["position"] == 1
 
 
 def test_creating_a_role_pushes_the_previous_ones_up(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     first = client.post(
         f"/servers/{server_id}/roles/", data={"name": "First"}, headers=auth_headers
-    ).json()
+    ).json()["data"]
 
     second = client.post(
         f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers
-    ).json()
+    ).json()["data"]
 
     roles = {
         role["name"]: role["position"]
-        for role in client.get(f"/servers/{server_id}/roles/", headers=auth_headers).json()
+        for role in client.get(f"/servers/{server_id}/roles/", headers=auth_headers).json()["data"]
     }
     assert second["position"] == 1
     assert roles["First"] == first["position"] + 1 == 2
@@ -66,7 +66,7 @@ def test_the_positions_stay_distinct(client: TestClient, auth_headers: dict):
 
     positions = [
         role["position"]
-        for role in client.get(f"/servers/{server_id}/roles/", headers=auth_headers).json()
+        for role in client.get(f"/servers/{server_id}/roles/", headers=auth_headers).json()["data"]
     ]
 
     assert positions == sorted(positions)
@@ -116,7 +116,7 @@ def test_list_roles(client: TestClient, auth_headers: dict):
     client.post(f"/servers/{server_id}/roles/", data={"name": "Second"}, headers=auth_headers)
     res = client.get(f"/servers/{server_id}/roles/", headers=auth_headers)
     assert res.status_code == 200
-    names = [r["name"] for r in res.json()]
+    names = [r["name"] for r in res.json()["data"]]
     # Ordenados por posición ascendente, o sea de abajo hacia arriba de la
     # jerarquía: `everyone` es el piso (SCRUM-63) y "Second", creado último,
     # nació justo encima suyo y empujó a "First".

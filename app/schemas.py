@@ -1,9 +1,30 @@
 import uuid
 from datetime import datetime
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel, computed_field, field_validator
 
 from app import permissions
+
+T = TypeVar("T")
+
+
+class DataResponse(BaseModel, Generic[T]):
+    data: T
+
+
+# --- Category ---
+
+
+class CategoryOut(BaseModel):
+    id: uuid.UUID
+    server_id: uuid.UUID
+    name: str
+    position: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
 
 # --- Channel ---
 
@@ -11,6 +32,7 @@ from app import permissions
 class ChannelOut(BaseModel):
     id: uuid.UUID
     server_id: uuid.UUID
+    category_id: uuid.UUID | None
     name: str
     type: str
     topic: str | None
@@ -44,8 +66,10 @@ class ServerOut(BaseModel):
     description: str | None
     owner_id: uuid.UUID
     avatar_url: str | None
+    banner_url: str | None
     created_at: datetime
     channels: list[ChannelOut] = []
+    categories: list[CategoryOut] = []
 
     #: Permisos de **quien hace la request** en este servidor, ya resueltos.
     #: Sin esto el cliente no tiene con qué decidir qué mostrar: calcularlos por
@@ -152,3 +176,27 @@ class BanOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# --- Ownership transfer ---
+
+
+class OwnershipTransferCreate(BaseModel):
+    """The member the owner proposes the server to (SCRUM-35)."""
+
+    to_user_id: uuid.UUID
+
+
+class OwnershipTransferOut(BaseModel):
+    """An ownership transfer as the contract shows it, with the server name for the banner.
+
+    No names of the users: they belong to `identity`.
+    """
+
+    server_id: uuid.UUID
+    server_name: str
+    from_user_id: uuid.UUID
+    to_user_id: uuid.UUID
+    status: str
+    created_at: datetime
+    resolved_at: datetime | None

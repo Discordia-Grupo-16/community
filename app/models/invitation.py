@@ -11,7 +11,9 @@ class Invitation(Base):
     __tablename__ = "invitations"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    server_id = Column(UUID(as_uuid=True), ForeignKey("servers.id"), nullable=False)
+    server_id = Column(
+        UUID(as_uuid=True), ForeignKey("servers.id", ondelete="CASCADE"), nullable=False
+    )
     code = Column(String(20), unique=True, nullable=False)
     created_by = Column(UUID(as_uuid=True), nullable=False)
     expires_at = Column(DateTime, nullable=True)

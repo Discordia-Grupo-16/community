@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, moderation, permissions
+from app import models, moderation, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
-from app.schemas import BanOut
+from app.events import EventPublisher, get_event_publisher
+from app.schemas import BanOut, DataResponse
 
 router = APIRouter(prefix="/servers/{server_id}/bans", tags=["bans"])
 
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/servers/{server_id}/bans", tags=["bans"])
 MAX_REASON_LENGTH = 500
 
 
-@router.get("/", response_model=list[BanOut])
+@router.get("/", response_model=DataResponse[list[BanOut]])
 def list_bans(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -45,12 +46,13 @@ def list_bans(
         "No tenés permiso para ver los baneos de este servidor",
     )
 
-    return (
+    bans = (
         db.query(models.BannedMember)
         .filter(models.BannedMember.server_id == server_id)
         .order_by(models.BannedMember.created_at.desc())
         .all()
     )
+    return {"data": bans}
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -104,6 +106,7 @@ def ban_member(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
     x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     """Banea a un miembro del servidor (SCRUM-69).
 
@@ -131,7 +134,7 @@ def ban_member(
             detail=f"El motivo no puede superar los {MAX_REASON_LENGTH} caracteres",
         )
 
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
@@ -161,6 +164,7 @@ def ban_member(
             reason=reason or None,
         )
     )
+    transfer = ownership.cancel_on_departure(db, server_id, user_id)
     try:
         db.commit()
     except IntegrityError:
@@ -174,4 +178,8 @@ def ban_member(
         db.rollback()
         return
 
-    moderation.announce_member_left(server_id, user_id, moderation.REASON_BANNED, x_correlation_id)
+    moderation.announce_member_left(
+        server_id, user_id, moderation.REASON_BANNED, x_correlation_id, publisher
+    )
+    if transfer is not None:
+        ownership.announce_changed(transfer, x_correlation_id, publisher)
