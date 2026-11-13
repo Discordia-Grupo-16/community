@@ -11,7 +11,9 @@ class Channel(Base):
     __tablename__ = "channels"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    server_id = Column(UUID(as_uuid=True), ForeignKey("servers.id"), nullable=False)
+    server_id = Column(
+        UUID(as_uuid=True), ForeignKey("servers.id", ondelete="CASCADE"), nullable=False
+    )
     category_id = Column(UUID(as_uuid=True), ForeignKey("categories.id"), nullable=True)
     name = Column(String(100), nullable=False)
     type = Column(String(20), nullable=False, default="text")  # text | voice

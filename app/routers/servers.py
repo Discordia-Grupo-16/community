@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 import uuid
 
@@ -7,11 +8,13 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models, moderation, permissions
+from app import models, moderation, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
 from app.schemas import DataResponse, ServerOut
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/servers", tags=["servers"])
 
@@ -51,6 +54,7 @@ async def _upload_image(content: bytes, public_id: str) -> str:
     except TimeoutError:
         raise HTTPException(status_code=504, detail="La subida de la imagen tardó demasiado.")
     except Exception:
+        logger.exception("Error uploading image to Cloudinary (public_id=%s)", public_id)
         raise HTTPException(status_code=503, detail="Error al subir la imagen a la nube.")
 
 
@@ -221,13 +225,16 @@ async def update_server(
     if description is not None:
         server.description = description
 
-    if icon and icon.filename:
-        content = _validate_icon(icon)
-        server.avatar_url = await _upload_image(content, f"discordia/servers/{server_id}/icon")
+    icon_content = _validate_icon(icon) if icon and icon.filename else None
+    banner_content = _validate_icon(banner) if banner and banner.filename else None
 
-    if banner and banner.filename:
-        content = _validate_icon(banner)
-        server.banner_url = await _upload_image(content, f"discordia/servers/{server_id}/banner")
+    if icon_content is not None:
+        server.avatar_url = await _upload_image(icon_content, f"discordia/servers/{server_id}/icon")
+
+    if banner_content is not None:
+        server.banner_url = await _upload_image(
+            banner_content, f"discordia/servers/{server_id}/banner"
+        )
 
     db.commit()
     db.refresh(server)
@@ -294,7 +301,7 @@ def delete_server(
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
     if server.owner_id != current_user:
@@ -311,13 +318,13 @@ def leave_server(
     x_correlation_id: str = Header(default=""),
     publisher: EventPublisher = Depends(get_event_publisher),
 ):
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
     if server.owner_id == current_user:
         raise HTTPException(
-            status_code=400,
+            status_code=409,
             detail="El owner debe transferir la propiedad o eliminar el servidor antes de salir",
         )
 
@@ -333,6 +340,7 @@ def leave_server(
         raise HTTPException(status_code=404, detail="No sos miembro de este servidor")
 
     db.delete(member)
+    transfer = ownership.cancel_on_departure(db, server_id, current_user)
     db.commit()
     # Con `reason`, que el contrato del evento declara desde el CP1 y el código
     # no mandaba. Los tres valores posibles son `left`, `kicked` y `banned`
@@ -341,3 +349,5 @@ def leave_server(
     moderation.announce_member_left(
         server_id, current_user, moderation.REASON_LEFT, x_correlation_id, publisher
     )
+    if transfer is not None:
+        ownership.announce_changed(transfer, x_correlation_id, publisher)
