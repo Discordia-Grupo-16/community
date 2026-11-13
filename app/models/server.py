@@ -36,4 +36,3 @@ class Server(Base):
     ownership_transfers = relationship(
         "OwnershipTransfer", back_populates="server", cascade="all, delete-orphan"
     )
-    
