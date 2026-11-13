@@ -1,6 +1,9 @@
 import asyncio
+import logging
 import time
 import uuid
+
+logger = logging.getLogger(__name__)
 
 import cloudinary.uploader
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
@@ -51,6 +54,7 @@ async def _upload_image(content: bytes, public_id: str) -> str:
     except TimeoutError:
         raise HTTPException(status_code=504, detail="La subida de la imagen tardó demasiado.")
     except Exception:
+        logger.exception("Error uploading image to Cloudinary (public_id=%s)", public_id)
         raise HTTPException(status_code=503, detail="Error al subir la imagen a la nube.")
 
 
@@ -221,13 +225,14 @@ async def update_server(
     if description is not None:
         server.description = description
 
-    if icon and icon.filename:
-        content = _validate_icon(icon)
-        server.avatar_url = await _upload_image(content, f"discordia/servers/{server_id}/icon")
+    icon_content = _validate_icon(icon) if icon and icon.filename else None
+    banner_content = _validate_icon(banner) if banner and banner.filename else None
 
-    if banner and banner.filename:
-        content = _validate_icon(banner)
-        server.banner_url = await _upload_image(content, f"discordia/servers/{server_id}/banner")
+    if icon_content is not None:
+        server.avatar_url = await _upload_image(icon_content, f"discordia/servers/{server_id}/icon")
+
+    if banner_content is not None:
+        server.banner_url = await _upload_image(banner_content, f"discordia/servers/{server_id}/banner")
 
     db.commit()
     db.refresh(server)

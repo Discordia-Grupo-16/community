@@ -91,6 +91,38 @@ def test_update_with_valid_banner(client: TestClient, auth_headers: dict):
     assert res.json()["data"]["banner_url"].startswith("https://res.cloudinary.com/fake/banner.png")
 
 
+def test_update_icon_cloudinary_error_returns_503(client: TestClient, auth_headers: dict):
+    server_id = _create_server(client, auth_headers)
+    with patch(
+        "app.routers.servers.cloudinary.uploader.upload",
+        side_effect=RuntimeError("Cloudinary unavailable"),
+    ):
+        res = client.patch(
+            f"/servers/{server_id}",
+            files={"icon": ("icon.png", io.BytesIO(b"\x89PNG fake"), "image/png")},
+            headers=auth_headers,
+        )
+    assert res.status_code == 503
+
+
+def test_update_icon_cloudinary_timeout_returns_504(client: TestClient, auth_headers: dict):
+    from collections.abc import Coroutine
+
+    server_id = _create_server(client, auth_headers)
+
+    async def raise_timeout(awaitable: Coroutine, timeout: float) -> None:
+        awaitable.close()
+        raise TimeoutError
+
+    with patch("app.routers.servers.asyncio.wait_for", side_effect=raise_timeout):
+        res = client.patch(
+            f"/servers/{server_id}",
+            files={"icon": ("icon.png", io.BytesIO(b"\x89PNG fake"), "image/png")},
+            headers=auth_headers,
+        )
+    assert res.status_code == 504
+
+
 def test_update_response_has_data_envelope(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers)
     res = client.patch(f"/servers/{server_id}", data={"name": "X"}, headers=auth_headers)
