@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models, permissions, role_deletion
@@ -344,7 +345,19 @@ def assign_role(
         return
 
     db.add(models.MemberRole(member_id=member.id, role_id=role.id))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Otra request cambió algo entre los chequeos y el commit. Si eliminaron
+        # el rol o el miembro se fue, falla la clave foránea y se responde el
+        # mismo 404 que si ya no estuvieran, para que el front relea. Si no, fue
+        # una asignación simultánea del mismo rol, que choca con la constraint
+        # (member_id, role_id): la request que ganó ya asignó y ya anunció, así
+        # que se responde 204 sin volver a anunciar.
+        db.rollback()
+        _get_role_or_404(role_id, server_id, db)
+        _member_or_404(db, server_id, user_id)
+        return
 
     _announce(db, server, user_id, x_correlation_id, publisher)
 
