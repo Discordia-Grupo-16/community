@@ -27,6 +27,9 @@ KICK_MEMBERS = 1 << 5
 BAN_MEMBERS = 1 << 6
 MANAGE_SERVER = 1 << 7
 ADMINISTRATOR = 1 << 8
+#: Borrar mensajes de otros en los canales del servidor (SCRUM-45). Es de
+#: moderación: no está en el rol por defecto.
+MANAGE_MESSAGES = 1 << 9
 
 #: Nombre público de cada bit. Es lo que entienden la API y las pantallas: el
 #: cliente manda `["VIEW_CHANNEL", "SEND_MESSAGES"]` y nunca el entero, que no
@@ -41,6 +44,7 @@ BY_NAME = {
     "BAN_MEMBERS": BAN_MEMBERS,
     "MANAGE_SERVER": MANAGE_SERVER,
     "ADMINISTRATOR": ADMINISTRATOR,
+    "MANAGE_MESSAGES": MANAGE_MESSAGES,
 }
 
 #: Todos los bits definidos. Es lo que tiene el owner, y lo que implica
