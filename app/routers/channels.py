@@ -172,6 +172,8 @@ def reorder_channels(
     order: list[uuid.UUID] = Body(...),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
@@ -188,6 +190,11 @@ def reorder_channels(
             {"position": position}
         )
     db.commit()
+    publisher.publish(
+        "community.channel.updated",
+        {"serverId": str(server_id)},
+        x_correlation_id,
+    )
 
 
 @router.patch("/{channel_id}", response_model=DataResponse[ChannelOut])
