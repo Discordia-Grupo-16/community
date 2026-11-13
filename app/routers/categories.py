@@ -49,6 +49,8 @@ def create_category(
     name: str = Form(...),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     name = name.strip()
     if not name:
@@ -78,6 +80,11 @@ def create_category(
     db.add(category)
     db.commit()
     db.refresh(category)
+    publisher.publish(
+        "community.channel.updated",
+        {"serverId": str(server_id)},
+        x_correlation_id,
+    )
     return {"data": category}
 
 
@@ -119,6 +126,8 @@ def update_category(
     name: str = Form(...),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
@@ -148,6 +157,11 @@ def update_category(
     category.name = name
     db.commit()
     db.refresh(category)
+    publisher.publish(
+        "community.channel.updated",
+        {"serverId": str(server_id)},
+        x_correlation_id,
+    )
     return {"data": category}
 
 
@@ -157,6 +171,8 @@ def delete_category(
     server_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
@@ -168,3 +184,8 @@ def delete_category(
     )
     db.delete(category)
     db.commit()
+    publisher.publish(
+        "community.channel.updated",
+        {"serverId": str(server_id)},
+        x_correlation_id,
+    )
