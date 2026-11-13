@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Body, Depends, Form, HTTPException, status
+from fastapi import APIRouter, Body, Depends, Form, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app import models, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
+from app.events import EventPublisher, get_event_publisher
 from app.schemas import CategoryOut, DataResponse
 
 router = APIRouter(prefix="/servers/{server_id}/categories", tags=["categories"])
@@ -86,6 +87,8 @@ def reorder_categories(
     order: list[uuid.UUID] = Body(...),
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     server = _get_server_or_404(server_id, db)
     _require_manage(db, server, current_user)
@@ -102,6 +105,11 @@ def reorder_categories(
             {"position": position}
         )
     db.commit()
+    publisher.publish(
+        "community.channel.updated",
+        {"serverId": str(server_id)},
+        x_correlation_id,
+    )
 
 
 @router.patch("/{category_id}", response_model=DataResponse[CategoryOut])
