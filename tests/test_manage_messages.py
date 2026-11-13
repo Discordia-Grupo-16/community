@@ -7,34 +7,22 @@ lo concede y lo publica, y que no se lo da a nadie sin que lo pidan.
 
 import uuid
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import models, permissions
 
 
-@pytest.fixture
-def published(monkeypatch):
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        "app.routers.roles.publish",
-        lambda event_type, data, correlation_id="": events.append((event_type, data)),
-    )
-    monkeypatch.setattr("app.routers.servers.publish", lambda *a, **k: None)
-    return events
-
-
 def _create_server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def _create_role(client: TestClient, headers: dict, server_id: str, name: str) -> str:
     res = client.post(f"/servers/{server_id}/roles/", data={"name": name}, headers=headers)
     assert res.status_code == 201
-    return res.json()["id"]
+    return res.json()["data"]["id"]
 
 
 def test_the_bit_is_the_one_chat_and_the_clients_use():
@@ -70,7 +58,7 @@ def test_a_role_can_grant_it_and_the_api_shows_it_by_name(
     )
 
     assert res.status_code == 200
-    body = res.json()
+    body = res.json()["data"]
     assert body["permissions"] == permissions.VIEW_CHANNEL | permissions.MANAGE_MESSAGES
     assert sorted(body["permission_names"]) == ["MANAGE_MESSAGES", "VIEW_CHANNEL"]
 
