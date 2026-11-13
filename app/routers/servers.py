@@ -3,8 +3,6 @@ import logging
 import time
 import uuid
 
-logger = logging.getLogger(__name__)
-
 import cloudinary.uploader
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
@@ -15,6 +13,8 @@ from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
 from app.schemas import DataResponse, ServerOut
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/servers", tags=["servers"])
 
