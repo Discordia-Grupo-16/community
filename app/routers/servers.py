@@ -232,7 +232,9 @@ async def update_server(
         server.avatar_url = await _upload_image(icon_content, f"discordia/servers/{server_id}/icon")
 
     if banner_content is not None:
-        server.banner_url = await _upload_image(banner_content, f"discordia/servers/{server_id}/banner")
+        server.banner_url = await _upload_image(
+            banner_content, f"discordia/servers/{server_id}/banner"
+        )
 
     db.commit()
     db.refresh(server)
