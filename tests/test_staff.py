@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.database import get_session
 from app.main import app
-from app.models import ServerMember
+from app.models import BannedMember, Channel, Invitation, Role, Server, ServerMember
 
 
 @pytest.fixture
@@ -55,6 +55,86 @@ def test_admin_server_list_requires_staff_role(staff_client: TestClient):
         title="Acceso denegado",
         detail="Esta acción requiere el rol de staff de la plataforma.",
     )
+
+
+def test_staff_can_delete_server(staff_client: TestClient, auth_headers: dict, db):
+    server_id = uuid.UUID(
+        _create_server(staff_client, auth_headers, f"Staff delete {uuid.uuid4()}")
+    )
+    db.add_all(
+        [
+            Channel(server_id=server_id, name="cascade-test"),
+            Role(server_id=server_id, name="Cascade test role"),
+            ServerMember(server_id=server_id, user_id=uuid.uuid4()),
+            Invitation(
+                server_id=server_id,
+                code=uuid.uuid4().hex[:20],
+                created_by=uuid.UUID(auth_headers["X-User-Id"]),
+            ),
+            BannedMember(
+                server_id=server_id,
+                user_id=uuid.uuid4(),
+                banned_by=uuid.UUID(auth_headers["X-User-Id"]),
+            ),
+        ]
+    )
+    db.flush()
+
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert db.get(Server, server_id) is None
+    for model in (Channel, Role, ServerMember, Invitation, BannedMember):
+        assert db.query(model).filter(model.server_id == server_id).count() == 0
+
+
+def test_staff_server_delete_requires_staff_role(staff_client: TestClient, auth_headers: dict, db):
+    server_id = uuid.UUID(
+        _create_server(staff_client, auth_headers, f"Protected staff delete {uuid.uuid4()}")
+    )
+
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}",
+        headers={"X-User-Role": "user"},
+    )
+
+    assert response.status_code == 403
+    _assert_problem_response(
+        response,
+        title="Acceso denegado",
+        detail="Esta acción requiere el rol de staff de la plataforma.",
+    )
+    assert db.get(Server, server_id) is not None
+
+
+def test_staff_cannot_delete_nonexistent_server(staff_client: TestClient):
+    server_id = uuid.uuid4()
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 404
+    _assert_problem_response(
+        response,
+        title="Servidor no encontrado",
+        detail="El servidor que intenta eliminar no existe.",
+    )
+
+
+def test_staff_server_delete_rejects_non_uuid_id(staff_client: TestClient):
+    response = staff_client.delete(
+        "/admin/servers/not-a-uuid",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["title"] == "Error de validación"
 
 
 def test_staff_can_list_servers_with_member_counts(

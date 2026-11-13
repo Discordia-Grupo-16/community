@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,9 @@ def escape_like(term: str) -> str:
 class AdminServerRepository:
     def __init__(self, session: Session):
         self.session = session
+
+    def get_server_by_id(self, server_id: uuid.UUID):
+        return self.session.get(Server, server_id)
 
     def list_servers(
         self,
@@ -40,3 +45,7 @@ class AdminServerRepository:
 
         results = self.session.execute(stmt).all()
         return results, total
+
+    def delete_server(self, server: Server):
+        self.session.delete(server)
+        self.session.commit()
