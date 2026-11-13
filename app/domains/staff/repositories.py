@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -13,6 +15,9 @@ class AdminServerRepository:
     def __init__(self, session: Session):
         self.session = session
 
+    def get_server_by_id(self, server_id: uuid.UUID):
+        return self.session.get(Server, server_id)
+
     def list_servers(
         self,
         *,
@@ -23,14 +28,11 @@ class AdminServerRepository:
         filters = []
         if search:
             pattern = f"%{escape_like(search)}%"
-            # Filtrado por coincidencia de nombre (CA 2)
             filters.append(Server.name.ilike(pattern, escape="\\"))
 
-        # Obtenemos el total de registros para la paginación
         total_stmt = select(func.count()).select_from(Server).where(*filters)
         total = self.session.execute(total_stmt).scalar_one()
 
-        # Obtenemos los servidores junto con el conteo de sus miembros
         stmt = (
             select(Server, func.count(ServerMember.id).label("member_count"))
             .outerjoin(Server.members)
@@ -43,3 +45,7 @@ class AdminServerRepository:
 
         results = self.session.execute(stmt).all()
         return results, total
+
+    def delete_server(self, server: Server):
+        self.session.delete(server)
+        self.session.commit()

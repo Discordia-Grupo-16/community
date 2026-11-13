@@ -1,14 +1,21 @@
+import uuid
+
+from starlette import status
+
+from app.core.error import ProblemException
 from app.domains.staff.repositories import AdminServerRepository
 from app.domains.staff.schemas import (
     AdminServerListResponse,
     AdminServerResponse,
     PaginationMeta,
 )
+from app.events import EventPublisher
 
 
 class AdminServerService:
-    def __init__(self, repository: AdminServerRepository):
+    def __init__(self, repository: AdminServerRepository, publisher: EventPublisher):
         self.repository = repository
+        self.publisher = publisher
 
     def list_servers(
         self,
@@ -18,10 +25,8 @@ class AdminServerService:
     ) -> AdminServerListResponse:
         term = search.strip() if search else None
 
-        # El repositorio devuelve una lista de tuplas (Server, member_count) y el total
         results, total = self.repository.list_servers(search=term, limit=limit, offset=offset)
 
-        # Mapeamos los resultados al esquema de respuesta
         data = [
             AdminServerResponse(
                 id=server.id,
@@ -35,4 +40,17 @@ class AdminServerService:
         return AdminServerListResponse(
             data=data,
             meta=PaginationMeta(total=total, limit=limit, offset=offset),
+        )
+
+    def delete_server(self, server_id: uuid.UUID, x_correlation_id: str):
+        server = self.repository.get_server_by_id(server_id)
+        if not server:
+            raise ProblemException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                title="Servidor no encontrado",
+                detail="El servidor que intenta eliminar no existe.",
+            )
+        self.repository.delete_server(server)
+        self.publisher.publish(
+            "community.server.deleted", {"serverId": str(server.id)}, x_correlation_id
         )

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.database import get_session
 from app.main import app
-from app.models import ServerMember
+from app.models import BannedMember, Channel, Invitation, Role, Server, ServerMember
 
 
 @pytest.fixture
@@ -27,15 +27,114 @@ def _staff_headers() -> dict[str, str]:
     return {"X-User-Role": "staff"}
 
 
+def _assert_problem_response(response, *, title: str, detail: str):
+    assert response.headers["content-type"] == "application/problem+json"
+    body = response.json()
+    assert {"type", "title", "status", "instance", "detail"} <= body.keys()
+    assert body["status"] == response.status_code
+    assert body["title"] == title
+    assert body["detail"] == detail
+
+
 def test_admin_server_list_requires_staff_role(staff_client: TestClient):
     response = staff_client.get("/admin/servers")
     assert response.status_code == 403
+    _assert_problem_response(
+        response,
+        title="Acceso denegado",
+        detail="Esta acción requiere el rol de staff de la plataforma.",
+    )
 
     response = staff_client.get(
         "/admin/servers",
         headers={"X-User-Role": "user"},
     )
     assert response.status_code == 403
+    _assert_problem_response(
+        response,
+        title="Acceso denegado",
+        detail="Esta acción requiere el rol de staff de la plataforma.",
+    )
+
+
+def test_staff_can_delete_server(staff_client: TestClient, auth_headers: dict, db):
+    server_id = uuid.UUID(
+        _create_server(staff_client, auth_headers, f"Staff delete {uuid.uuid4()}")
+    )
+    db.add_all(
+        [
+            Channel(server_id=server_id, name="cascade-test"),
+            Role(server_id=server_id, name="Cascade test role"),
+            ServerMember(server_id=server_id, user_id=uuid.uuid4()),
+            Invitation(
+                server_id=server_id,
+                code=uuid.uuid4().hex[:20],
+                created_by=uuid.UUID(auth_headers["X-User-Id"]),
+            ),
+            BannedMember(
+                server_id=server_id,
+                user_id=uuid.uuid4(),
+                banned_by=uuid.UUID(auth_headers["X-User-Id"]),
+            ),
+        ]
+    )
+    db.flush()
+
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert db.get(Server, server_id) is None
+    for model in (Channel, Role, ServerMember, Invitation, BannedMember):
+        assert db.query(model).filter(model.server_id == server_id).count() == 0
+
+
+def test_staff_server_delete_requires_staff_role(staff_client: TestClient, auth_headers: dict, db):
+    server_id = uuid.UUID(
+        _create_server(staff_client, auth_headers, f"Protected staff delete {uuid.uuid4()}")
+    )
+
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}",
+        headers={"X-User-Role": "user"},
+    )
+
+    assert response.status_code == 403
+    _assert_problem_response(
+        response,
+        title="Acceso denegado",
+        detail="Esta acción requiere el rol de staff de la plataforma.",
+    )
+    assert db.get(Server, server_id) is not None
+
+
+def test_staff_cannot_delete_nonexistent_server(staff_client: TestClient):
+    server_id = uuid.uuid4()
+    response = staff_client.delete(
+        f"/admin/servers/{server_id}",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 404
+    _assert_problem_response(
+        response,
+        title="Servidor no encontrado",
+        detail="El servidor que intenta eliminar no existe.",
+    )
+
+
+def test_staff_server_delete_rejects_non_uuid_id(staff_client: TestClient):
+    response = staff_client.delete(
+        "/admin/servers/not-a-uuid",
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["title"] == "Error de validación"
 
 
 def test_staff_can_list_servers_with_member_counts(
@@ -66,6 +165,43 @@ def test_staff_can_list_servers_with_member_counts(
     assert body["meta"]["limit"] == 20
     assert body["meta"]["offset"] == 0
     assert "createdAt" in servers[first_id]
+
+
+def test_staff_server_without_extra_members_has_member_count_one(
+    staff_client: TestClient, auth_headers: dict
+):
+    name = f"No extra members {uuid.uuid4()}"
+    server_id = _create_server(staff_client, auth_headers, name)
+
+    response = staff_client.get(
+        "/admin/servers",
+        params={"search": name},
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 200
+    servers = response.json()["data"]
+    assert len(servers) == 1
+    assert servers[0]["id"] == server_id
+    assert servers[0]["memberCount"] == 1
+
+
+def test_staff_server_list_orders_by_created_at_desc(staff_client: TestClient, auth_headers: dict):
+    prefix = f"Created order {uuid.uuid4()}"
+    older_id = _create_server(staff_client, auth_headers, f"{prefix} older")
+    newer_id = _create_server(staff_client, auth_headers, f"{prefix} newer")
+
+    response = staff_client.get(
+        "/admin/servers",
+        params={"search": prefix},
+        headers=_staff_headers(),
+    )
+
+    assert response.status_code == 200
+    servers = response.json()["data"]
+    assert [server["id"] for server in servers] == [newer_id, older_id]
+    created_at_values = [server["createdAt"] for server in servers]
+    assert created_at_values == sorted(created_at_values, reverse=True)
 
 
 def test_staff_search_is_trimmed_case_insensitive_and_literal(
@@ -112,18 +248,25 @@ def test_staff_server_list_paginates(staff_client: TestClient, auth_headers: dic
 
 
 @pytest.mark.parametrize(
-    "params",
+    ("params", "expected_detail"),
     [
-        {"limit": 0},
-        {"limit": 101},
-        {"offset": -1},
-        {"search": "x" * 101},
+        ({"limit": 0}, "El campo 'limit' debe ser mayor o igual a 1."),
+        ({"limit": 101}, "El campo 'limit' debe ser menor o igual a 100."),
+        ({"offset": -1}, "El campo 'offset' debe ser mayor o igual a 0."),
+        ({"search": "x" * 101}, "El campo 'search' no puede superar los 100 caracteres."),
     ],
 )
-def test_staff_server_list_rejects_invalid_query_params(staff_client: TestClient, params: dict):
+def test_staff_server_list_rejects_invalid_query_params(
+    staff_client: TestClient, params: dict, expected_detail: str
+):
     response = staff_client.get(
         "/admin/servers",
         params=params,
         headers=_staff_headers(),
     )
     assert response.status_code == 422
+    _assert_problem_response(
+        response,
+        title="Error de validación",
+        detail=expected_detail,
+    )

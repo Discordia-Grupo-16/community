@@ -12,6 +12,8 @@ from app.integrations.cloudinary import init_cloudinary
 from app.routers import bans, channels, members, roles, servers
 from app.routers.invitations import join_router as invitations_join_router
 from app.routers.invitations import router as invitations_router
+from app.routers.ownership import me_router as ownership_me_router
+from app.routers.ownership import router as ownership_router
 
 
 @asynccontextmanager
@@ -33,6 +35,8 @@ app = FastAPI(title="Discordia — Community Service", lifespan=lifespan)
 
 setup_exception_handlers(app)
 
+setup_exception_handlers(app)
+
 app.include_router(servers.router)
 app.include_router(roles.router)
 app.include_router(members.router)
@@ -40,6 +44,8 @@ app.include_router(bans.router)
 app.include_router(channels.router)
 app.include_router(invitations_router)
 app.include_router(invitations_join_router)
+app.include_router(ownership_router)
+app.include_router(ownership_me_router)
 app.include_router(staff_router)
 
 

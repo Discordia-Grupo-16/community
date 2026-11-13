@@ -161,3 +161,27 @@ class BanOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# --- Ownership transfer ---
+
+
+class OwnershipTransferCreate(BaseModel):
+    """The member the owner proposes the server to (SCRUM-35)."""
+
+    to_user_id: uuid.UUID
+
+
+class OwnershipTransferOut(BaseModel):
+    """An ownership transfer as the contract shows it, with the server name for the banner.
+
+    No names of the users: they belong to `identity`.
+    """
+
+    server_id: uuid.UUID
+    server_name: str
+    from_user_id: uuid.UUID
+    to_user_id: uuid.UUID
+    status: str
+    created_at: datetime
+    resolved_at: datetime | None
