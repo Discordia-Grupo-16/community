@@ -2,9 +2,10 @@ import uuid
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, permissions
+from app import models, permissions, role_deletion
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
@@ -27,18 +28,8 @@ def _get_role_or_404(role_id: uuid.UUID, server_id: uuid.UUID, db: Session):
         .first()
     )
     if not role:
-        raise HTTPException(status_code=404, detail="Rol no encontrado")
+        raise HTTPException(status_code=404, detail="Ese rol ya no existe")
     return role
-
-
-def _members_with_role(db: Session, role_id: uuid.UUID) -> list[uuid.UUID]:
-    rows = (
-        db.query(models.ServerMember.user_id)
-        .join(models.MemberRole, models.MemberRole.member_id == models.ServerMember.id)
-        .filter(models.MemberRole.role_id == role_id)
-        .all()
-    )
-    return [row[0] for row in rows]
 
 
 def _require_member(db: Session, server_id: uuid.UUID, user_id: uuid.UUID) -> None:
@@ -234,7 +225,7 @@ def update_role_permissions(
 
     # CA1: los nuevos permisos valen de inmediato para todos los que tienen el
     # rol, así que se les recalcula y se publica el cambio en un solo evento.
-    affected = _members_with_role(db, role.id)
+    affected = role_deletion.members_with_role(db, role.id)
     if affected:
         publisher.publish(
             permissions.CHANGED_EVENT,
@@ -243,6 +234,26 @@ def update_role_permissions(
         )
 
     return {"data": role}
+
+
+@router.delete("/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_role(
+    server_id: uuid.UUID,
+    role_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
+):
+    """Elimina un rol y sus asignaciones (SCRUM-64, Eliminar rol).
+
+    Los chequeos y el borrado viven en `role_deletion`; acá se resuelve el
+    servidor, se commitea y se publica después del commit.
+    """
+    server = _get_server_or_404(server_id, db)
+    affected = role_deletion.delete(db, server, current_user, role_id)
+    db.commit()
+    role_deletion.announce_deleted(db, server, role_id, affected, x_correlation_id, publisher)
 
 
 def _member_or_404(db: Session, server_id: uuid.UUID, user_id: uuid.UUID):
@@ -334,7 +345,19 @@ def assign_role(
         return
 
     db.add(models.MemberRole(member_id=member.id, role_id=role.id))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Otra request cambió algo entre los chequeos y el commit. Si eliminaron
+        # el rol o el miembro se fue, falla la clave foránea y se responde el
+        # mismo 404 que si ya no estuvieran, para que el front relea. Si no, fue
+        # una asignación simultánea del mismo rol, que choca con la constraint
+        # (member_id, role_id): la request que ganó ya asignó y ya anunció, así
+        # que se responde 204 sin volver a anunciar.
+        db.rollback()
+        _get_role_or_404(role_id, server_id, db)
+        _member_or_404(db, server_id, user_id)
+        return
 
     _announce(db, server, user_id, x_correlation_id, publisher)
 

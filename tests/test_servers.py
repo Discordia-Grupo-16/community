@@ -256,7 +256,7 @@ def test_leave_server_announces_the_reason(
 def test_owner_cannot_leave_server(client: TestClient, auth_headers: dict):
     server_id = _create_server(client, auth_headers, "Owner Server")
     res = client.delete(f"/servers/{server_id}/members/me", headers=auth_headers)
-    assert res.status_code == 400
+    assert res.status_code == 409
 
 
 def test_leave_server_not_found(client: TestClient, auth_headers: dict):
