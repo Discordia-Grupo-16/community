@@ -255,7 +255,10 @@ def list_my_servers(
     my_server_ids = select(models.ServerMember.server_id).where(
         models.ServerMember.user_id == current_user
     )
-    query = db.query(models.Server).filter(models.Server.id.in_(my_server_ids))
+    query = db.query(models.Server).filter(
+        models.Server.id.in_(my_server_ids),
+        models.Server.is_suspended.isnot(True),
+    )
 
     # SCRUM-26 CA 1: "servidores en común". Una lista vacía y no un 404 si el usuario no
     # existe o no comparte servidores, para no revelar si la cuenta existe.

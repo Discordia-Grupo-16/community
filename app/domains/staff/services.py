@@ -33,6 +33,7 @@ class AdminServerService:
                 name=server.name,
                 memberCount=member_count,
                 createdAt=server.created_at,
+                is_suspended=server.is_suspended,
             )
             for server, member_count in results
         ]
@@ -53,4 +54,32 @@ class AdminServerService:
         self.repository.delete_server(server)
         self.publisher.publish(
             "community.server.deleted", {"serverId": str(server.id)}, x_correlation_id
+        )
+
+    def update_server_suspension(
+        self, server_id: uuid.UUID, x_correlation_id: str, suspension: bool
+    ):
+        server = self.repository.get_server_by_id(server_id)
+        if not server:
+            raise ProblemException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                title="Servidor no encontrado",
+                detail="El servidor que intenta eliminar no existe.",
+            )
+        server.is_suspended = suspension
+        self.repository.update_server(server)
+        if suspension:
+            self.publisher.publish(
+                "community.server.suspended", {"serverId": str(server.id)}, x_correlation_id
+            )
+        else:
+            self.publisher.publish(
+                "community.server.reactivated", {"serverId": str(server.id)}, x_correlation_id
+            )
+        return AdminServerResponse(
+            id=server.id,
+            name=server.name,
+            memberCount=len(server.members),
+            createdAt=server.created_at,
+            is_suspended=server.is_suspended,
         )
