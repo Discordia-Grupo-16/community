@@ -22,6 +22,7 @@ class Server(Base):
     channels = relationship(
         "Channel", back_populates="server", cascade="all, delete-orphan", passive_deletes=True
     )
+    categories = relationship("Category", back_populates="server", cascade="all, delete-orphan")
     members = relationship(
         "ServerMember", back_populates="server", cascade="all, delete-orphan", passive_deletes=True
     )
