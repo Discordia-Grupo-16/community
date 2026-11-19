@@ -1,15 +1,15 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Response, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, permissions, role_deletion
+from app import models, permissions, role_deletion, role_order
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
-from app.schemas import DataResponse, RoleOut, RolePermissionsUpdate
+from app.schemas import DataResponse, RoleOrderUpdate, RoleOut, RolePermissionsUpdate
 
 router = APIRouter(prefix="/servers/{server_id}/roles", tags=["roles"])
 
@@ -100,6 +100,33 @@ def _make_room_at_the_bottom(db: Session, server_id: uuid.UUID) -> int:
     )
     db.flush()
     return lowest + 1
+
+
+@router.put("/order", response_model=DataResponse[list[RoleOut]])
+def reorder_roles(
+    server_id: uuid.UUID,
+    body: RoleOrderUpdate,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    if_match: str | None = Header(default=None),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
+):
+    """Reordena la jerarquía de roles (SCRUM-65, Reordenar jerarquía de roles).
+
+    Los chequeos y la renumeración viven en `role_order`; acá se resuelve el
+    servidor, se commitea y se publica después del commit, solo si el orden
+    cambió. Va antes de las rutas con `/{role_id}`, igual que el resto de los
+    segmentos fijos.
+    """
+    server = _get_server_or_404(server_id, db)
+    roles, changed = role_order.reorder(db, server, current_user, body.role_ids, if_match)
+    if changed:
+        db.commit()
+        role_order.announce_reordered(server, x_correlation_id, publisher)
+    response.headers["ETag"] = role_order.order_etag(roles)
+    return {"data": roles}
 
 
 @router.post("/", response_model=DataResponse[RoleOut], status_code=status.HTTP_201_CREATED)
@@ -462,15 +489,24 @@ def set_default_role(
 @router.get("/", response_model=DataResponse[list[RoleOut]])
 def list_roles(
     server_id: uuid.UUID,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
+    """Los roles de abajo hacia arriba, con el ETag del orden para reordenarlos.
+
+    El desempate por id hace que dos lecturas den el mismo orden y el mismo
+    ETag. `no-store` evita que un caché devuelva una lista vieja con un ETag
+    viejo: el ETag solo identifica el orden, no el resto de cada rol.
+    """
     _get_server_or_404(server_id, db)
     _require_member(db, server_id, current_user)
     roles = (
         db.query(models.Role)
         .filter(models.Role.server_id == server_id)
-        .order_by(models.Role.position)
+        .order_by(models.Role.position, models.Role.id)
         .all()
     )
+    response.headers["ETag"] = role_order.order_etag(roles)
+    response.headers["Cache-Control"] = "no-store"
     return {"data": roles}
