@@ -9,7 +9,7 @@ from app.core.error import setup_exception_handlers
 from app.domains.staff.routers import router as staff_router
 from app.events import BusEventPublisher, DisabledEventPublisher
 from app.integrations.cloudinary import init_cloudinary
-from app.routers import bans, categories, channels, members, roles, servers
+from app.routers import bans, categories, channels, files, members, roles, servers
 from app.routers.invitations import join_router as invitations_join_router
 from app.routers.invitations import router as invitations_router
 from app.routers.ownership import me_router as ownership_me_router
@@ -48,6 +48,7 @@ app.include_router(invitations_join_router)
 app.include_router(ownership_router)
 app.include_router(ownership_me_router)
 app.include_router(staff_router)
+app.include_router(files.router)
 
 
 @app.get("/health")
