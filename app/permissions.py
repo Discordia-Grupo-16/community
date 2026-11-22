@@ -261,6 +261,13 @@ def changed_event(db: Session, server: models.Server, user_ids: list[uuid.UUID])
     cincuenta entradas. Los permisos viajan ya resueltos para que el consumidor
     no tenga que rehacer el OR ni conocer la jerarquía.
 
+    Cada entrada lleva además `roleIds`: los ids de **todos** los roles que el
+    miembro tiene en ese momento, incluido el rol por defecto, que se le asigna
+    como cualquier otro. `chat` los usa solo para resolver una mención a un rol
+    (`<@&roleId>`, SCRUM-47): sigue sin rehacer el OR ni saber qué permite cada
+    rol. Una lista vacía es un miembro sin roles, o alguien que ya no es
+    miembro.
+
     Los repetidos se descartan conservando el orden recibido. Aplicar dos veces
     el mismo miembro no rompe nada —el consumidor es idempotente— pero infla el
     mensaje y confunde a quien lo lee en la management UI del broker.
@@ -269,10 +276,27 @@ def changed_event(db: Session, server: models.Server, user_ids: list[uuid.UUID])
     return {
         "serverId": str(server.id),
         "members": [
-            {"userId": str(user_id), "permissions": effective(db, server, user_id)}
+            {
+                "userId": str(user_id),
+                "permissions": effective(db, server, user_id),
+                "roleIds": role_ids(db, server, user_id),
+            }
             for user_id in unique
         ],
     }
+
+
+def role_ids(db: Session, server: models.Server, user_id: uuid.UUID) -> list[str]:
+    """Ids de todos los roles de un miembro, ordenados para que el payload sea estable.
+
+    El owner no depende de ningún rol para sus permisos, pero puede tener
+    roles asignados, y una mención a ese rol también lo avisa a él. Quien no es
+    miembro no tiene ninguno.
+    """
+    member = _member(db, server.id, user_id)
+    if member is None:
+        return []
+    return sorted(str(role.id) for role in _roles_of(db, member.id))
 
 
 # --- Consultas internas ----------------------------------------------------
