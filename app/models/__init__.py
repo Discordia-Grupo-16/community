@@ -7,6 +7,7 @@ from app.models.ownership_transfer import OwnershipTransfer
 from app.models.role import Role
 from app.models.server import Server
 from app.models.server_member import ServerMember
+from app.models.server_mute import ServerMute
 
 __all__ = [
     "BannedMember",
@@ -18,4 +19,5 @@ __all__ = [
     "Role",
     "Server",
     "ServerMember",
+    "ServerMute",
 ]

@@ -2,9 +2,9 @@ import uuid
 from datetime import datetime
 from typing import Generic, TypeVar
 
-from pydantic import BaseModel, computed_field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
-from app import permissions
+from app import mutes, permissions
 
 T = TypeVar("T")
 
@@ -77,6 +77,11 @@ class ServerOut(BaseModel):
     #: es lo que el ADR-0011 deja solo en `community`. Lo completa el router,
     #: que es quien sabe quién llama.
     my_permissions: int = permissions.NONE
+
+    #: Hasta cuándo está silenciado **quien hace la request**, en UTC. `None` si no
+    #: lo está o si el silencio ya venció. Solo lo completa `GET /servers/{id}`:
+    #: en el listado de servidores sería una consulta por servidor (N2).
+    my_muted_until: datetime | None = None
 
     @computed_field
     @property
@@ -160,6 +165,8 @@ class ServerMemberOut(BaseModel):
     user_id: uuid.UUID
     joined_at: datetime
     roles: list[RoleOut] = []
+    #: Hasta cuándo está silenciado, en UTC. `None` si no lo está o ya venció.
+    muted_until: datetime | None = None
 
 
 class BanOut(BaseModel):
@@ -200,3 +207,27 @@ class OwnershipTransferOut(BaseModel):
     status: str
     created_at: datetime
     resolved_at: datetime | None
+
+
+class MuteCreate(BaseModel):
+    """Body of `PUT /servers/{id}/mutes/{user_id}` (SCRUM-71).
+
+    The client sends a duration, not a date: its clock decides nothing, the
+    server computes `muted_until` (M2).
+    """
+
+    duration_seconds: int = Field(ge=mutes.MIN_DURATION_SECONDS, le=mutes.MAX_DURATION_SECONDS)
+
+
+class MuteOut(BaseModel):
+    """A mute as the moderator needs it right after creating it (N3).
+
+    `muted_until` is the exact instant the server computed, in UTC, so the UI does
+    not have to work it out with its own clock.
+    """
+
+    user_id: uuid.UUID
+    muted_until: datetime
+    muted_by: uuid.UUID
+
+    model_config = {"from_attributes": True}
