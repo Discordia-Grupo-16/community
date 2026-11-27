@@ -22,11 +22,14 @@ def _get_server_or_404(server_id: uuid.UUID, db: Session):
     return server
 
 
-def _require_owner(server, current_user: uuid.UUID):
-    # TODO: replace with full permission check (invite permission bit)
-    if server.owner_id != current_user:
+def _require_invite_permission(db: Session, server, current_user: uuid.UUID):
+    # "Generar invitación" la pide un "miembro con permisos para invitar". El
+    # owner y los administradores pasan porque tienen todos los bits; el resto,
+    # solo si algún rol suyo tiene CREATE_INVITE.
+    if not permissions.member_has(db, server, current_user, permissions.CREATE_INVITE):
         raise HTTPException(
-            status_code=403, detail="Solo el owner puede gestionar las invitaciones"
+            status_code=403,
+            detail="No tenés permiso para gestionar las invitaciones de este servidor",
         )
 
 
@@ -52,7 +55,7 @@ def create_invitation(
         raise HTTPException(status_code=422, detail="max_uses debe ser un número positivo")
 
     server = _get_server_or_404(server_id, db)
-    _require_owner(server, current_user)
+    _require_invite_permission(db, server, current_user)
 
     expires_at = None
     if expires_in_hours:
@@ -81,7 +84,7 @@ def list_invitations(
     current_user: uuid.UUID = Depends(get_current_user),
 ):
     server = _get_server_or_404(server_id, db)
-    _require_owner(server, current_user)
+    _require_invite_permission(db, server, current_user)
     invitations = db.query(models.Invitation).filter(models.Invitation.server_id == server_id).all()
     return {"data": invitations}
 
@@ -94,7 +97,7 @@ def revoke_invitation(
     current_user: uuid.UUID = Depends(get_current_user),
 ):
     server = _get_server_or_404(server_id, db)
-    _require_owner(server, current_user)
+    _require_invite_permission(db, server, current_user)
 
     invitation = (
         db.query(models.Invitation)

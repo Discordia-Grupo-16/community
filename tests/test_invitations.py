@@ -102,6 +102,87 @@ def test_create_invitation_server_not_found(client: TestClient, auth_headers: di
     assert res.status_code == 404
 
 
+# --- CA 1: "miembro con permisos para invitar" ---
+
+
+def _member_with(client: TestClient, owner: dict, server_id: str, perms: list[str]) -> dict:
+    """Hace entrar a un miembro y le da un rol con esos permisos.
+
+    El rol por defecto no tiene CREATE_INVITE, así que sin este rol el miembro
+    no puede invitar.
+    """
+    newcomer = {"X-User-Id": str(uuid.uuid4())}
+    code = _create_invitation(client, owner, server_id)
+    assert client.post(f"/invites/{code}/accept", headers=newcomer).status_code == 200
+
+    role = client.post(f"/servers/{server_id}/roles/", data={"name": "Rol"}, headers=owner)
+    role_id = role.json()["data"]["id"]
+    res = client.patch(
+        f"/servers/{server_id}/roles/{role_id}", json={"permissions": perms}, headers=owner
+    )
+    assert res.status_code == 200
+    res = client.put(
+        f"/servers/{server_id}/roles/{role_id}/members/{newcomer['X-User-Id']}", headers=owner
+    )
+    assert res.status_code == 204
+    return newcomer
+
+
+def test_a_member_with_create_invite_can_invite(
+    client: TestClient, auth_headers: dict, published: list
+):
+    server_id = _create_server(client, auth_headers)
+    inviter = _member_with(client, auth_headers, server_id, ["VIEW_CHANNEL", "CREATE_INVITE"])
+
+    res = client.post(f"/servers/{server_id}/invitations/", headers=inviter)
+
+    assert res.status_code == 201
+    assert res.json()["data"]["created_by"] == inviter["X-User-Id"]
+
+
+def test_a_member_with_create_invite_can_list_and_revoke(
+    client: TestClient, auth_headers: dict, published: list
+):
+    # Revoking also needs the bit, not having created the invitation: the
+    # owner's invitations are managed by whoever manages invitations.
+    server_id = _create_server(client, auth_headers)
+    code = _create_invitation(client, auth_headers, server_id)
+    inviter = _member_with(client, auth_headers, server_id, ["CREATE_INVITE"])
+
+    listed = client.get(f"/servers/{server_id}/invitations/", headers=inviter)
+    revoked = client.delete(f"/servers/{server_id}/invitations/{code}", headers=inviter)
+
+    assert listed.status_code == 200
+    assert code in [i["code"] for i in listed.json()["data"]]
+    assert revoked.status_code == 204
+
+
+def test_an_administrator_can_invite(client: TestClient, auth_headers: dict, published: list):
+    server_id = _create_server(client, auth_headers)
+    admin = _member_with(client, auth_headers, server_id, ["ADMINISTRATOR"])
+
+    res = client.post(f"/servers/{server_id}/invitations/", headers=admin)
+
+    assert res.status_code == 201
+
+
+def test_a_plain_member_cannot_invite(client: TestClient, auth_headers: dict, published: list):
+    # The default role does not carry CREATE_INVITE: being in the server is
+    # not enough.
+    server_id = _create_server(client, auth_headers)
+    member = {"X-User-Id": str(uuid.uuid4())}
+    code = _create_invitation(client, auth_headers, server_id)
+    assert client.post(f"/invites/{code}/accept", headers=member).status_code == 200
+
+    created = client.post(f"/servers/{server_id}/invitations/", headers=member)
+    listed = client.get(f"/servers/{server_id}/invitations/", headers=member)
+    revoked = client.delete(f"/servers/{server_id}/invitations/{code}", headers=member)
+
+    assert created.status_code == 403
+    assert listed.status_code == 403
+    assert revoked.status_code == 403
+
+
 # --- CA 4: Revoke invitation ---
 
 

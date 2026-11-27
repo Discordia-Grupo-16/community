@@ -30,6 +30,25 @@ ADMINISTRATOR = 1 << 8
 #: Borrar mensajes de otros en los canales del servidor (SCRUM-45). Es de
 #: moderación: no está en el rol por defecto.
 MANAGE_MESSAGES = 1 << 9
+#: Crear, listar y revocar las invitaciones del servidor ("Generar
+#: invitación"). No está en el rol por defecto: hasta que alguien lo conceda,
+#: invita solo el owner, como antes de que existiera el bit.
+CREATE_INVITE = 1 << 10
+#: Reaccionar a los mensajes (SCRUM-49). Lo chequea `chat`. Está en el rol por
+#: defecto.
+ADD_REACTIONS = 1 << 11
+#: Mencionar a todo el servidor y a un rol (SCRUM-47). Lo chequea `chat`. No
+#: está en el rol por defecto: avisarle a todos a la vez es un permiso aparte.
+MENTION_EVERYONE = 1 << 12
+#: Adjuntar archivos a los mensajes (SCRUM-48). Lo chequea `chat`. Está en el
+#: rol por defecto.
+ATTACH_FILES = 1 << 13
+#: Silenciar temporalmente a un miembro (SCRUM-71) y editar las palabras
+#: prohibidas (SCRUM-74). Es de moderación: no está en el rol por defecto.
+MODERATE_MEMBERS = 1 << 14
+#: Ver el registro de auditoría de moderación (SCRUM-72). No está en el rol
+#: por defecto.
+VIEW_AUDIT_LOG = 1 << 15
 
 #: Nombre público de cada bit. Es lo que entienden la API y las pantallas: el
 #: cliente manda `["VIEW_CHANNEL", "SEND_MESSAGES"]` y nunca el entero, que no
@@ -45,6 +64,12 @@ BY_NAME = {
     "MANAGE_SERVER": MANAGE_SERVER,
     "ADMINISTRATOR": ADMINISTRATOR,
     "MANAGE_MESSAGES": MANAGE_MESSAGES,
+    "CREATE_INVITE": CREATE_INVITE,
+    "ADD_REACTIONS": ADD_REACTIONS,
+    "MENTION_EVERYONE": MENTION_EVERYONE,
+    "ATTACH_FILES": ATTACH_FILES,
+    "MODERATE_MEMBERS": MODERATE_MEMBERS,
+    "VIEW_AUDIT_LOG": VIEW_AUDIT_LOG,
 }
 
 #: Todos los bits definidos. Es lo que tiene el owner, y lo que implica
@@ -229,7 +254,11 @@ DEFAULT_ROLE_NAME = "everyone"
 #: intervención manual": cualquier cosa menos que esto obliga al dueño a
 #: asignar un rol a cada persona que entra. El dueño puede editarlo después
 #: como cualquier otro rol (SCRUM-61).
-DEFAULT_ROLE_PERMISSIONS = VIEW_CHANNEL | SEND_MESSAGES | CONNECT
+#:
+#: Reaccionar y adjuntar entran por la misma razón: son parte de escribir en
+#: un canal, y un servidor nuevo donde nadie puede hacerlo parece roto. Los
+#: servidores que ya existían los reciben con la migración `f1a3c5e7b9d2`.
+DEFAULT_ROLE_PERMISSIONS = VIEW_CHANNEL | SEND_MESSAGES | CONNECT | ADD_REACTIONS | ATTACH_FILES
 
 
 def default_role(db: Session, server_id: uuid.UUID) -> models.Role | None:
