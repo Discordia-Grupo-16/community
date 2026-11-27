@@ -48,8 +48,8 @@ async def upload_attachment(
             detail="El archivo no puede superar los 25 MB.",
         )
 
-    public_id = f"discordia/attachments/{uuid.uuid4()}"
     resource_type = "image" if file.content_type.startswith("image/") else "raw"
+    public_id = f"discordia/attachments/{uuid.uuid4()}"
     try:
         result = await asyncio.wait_for(
             asyncio.to_thread(
@@ -67,10 +67,13 @@ async def upload_attachment(
         logger.exception("Error uploading attachment to Cloudinary (public_id=%s)", public_id)
         raise HTTPException(status_code=503, detail="Error al subir el archivo a la nube.")
 
+    filename = file.filename or public_id.split("/")[-1]
+    url = result["secure_url"]
+
     return DataResponse(
         data=AttachmentOut(
-            url=result["secure_url"],
-            filename=file.filename or public_id.split("/")[-1],
+            url=url,
+            filename=filename,
             contentType=file.content_type,
         )
     )
