@@ -161,4 +161,4 @@ def test_does_not_expose_the_membership_row_id_nor_identity_data(
 
     member = _get(client, auth_headers, server_id).json()["data"][0]
 
-    assert set(member) == {"user_id", "joined_at", "roles"}
+    assert set(member) == {"user_id", "joined_at", "roles", "muted_until"}

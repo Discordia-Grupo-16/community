@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models, moderation, ownership, permissions
+from app import models, moderation, mutes, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
@@ -295,7 +295,11 @@ def get_server(
     if not is_member:
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
-    return {"data": _visible(db, server, current_user)}
+    # Solo acá y no en `_visible`: el listado de servidores haría una consulta por
+    # servidor (SCRUM-71).
+    out = _visible(db, server, current_user)
+    out.my_muted_until = mutes.active_until(db, server.id, [current_user]).get(current_user)
+    return {"data": out}
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
