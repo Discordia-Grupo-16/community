@@ -316,7 +316,7 @@ def test_with_affected_users_it_announces_their_permissions_and_the_deletion(
     other = _role(db, server, "Otro", permissions.KICK_MEMBERS, 2)
     m = uuid.uuid4()
     _member(db, server, m, x, other)
-    x_id = x.id
+    x_id, other_id = x.id, other.id
     affected = role_deletion.delete(db, server, owner, x_id)
 
     role_deletion.announce_deleted(db, server, x_id, affected, "corr-1", recorder)
@@ -326,7 +326,14 @@ def test_with_affected_users_it_announces_their_permissions_and_the_deletion(
             permissions.CHANGED_EVENT,
             {
                 "serverId": str(server.id),
-                "members": [{"userId": str(m), "permissions": permissions.KICK_MEMBERS}],
+                "members": [
+                    {
+                        "userId": str(m),
+                        "permissions": permissions.KICK_MEMBERS,
+                        # Only the role that was not deleted is left.
+                        "roleIds": [str(other_id)],
+                    }
+                ],
             },
         ),
         (role_deletion.ROLE_DELETED_EVENT, {"serverId": str(server.id), "roleId": str(x_id)}),
