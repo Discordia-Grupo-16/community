@@ -74,7 +74,7 @@ def readyz(request: Request):
     if settings.event_bus_enabled:
         bus_client = getattr(request.app.state, "bus_client", None)
         try:
-            if bus_client is None or bus_client._closed:
+            if bus_client is None or not bus_client.is_connected:
                 raise RuntimeError("bus not connected")
             checks["bus"] = "ok"
         except Exception:
