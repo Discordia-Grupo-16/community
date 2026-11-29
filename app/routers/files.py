@@ -41,7 +41,7 @@ async def upload_attachment(
             detail="Formato no soportado. Formatos válidos: jpeg, png, gif, webp, pdf, txt.",
         )
 
-    contents = await file.read()
+    contents = await file.read(MAX_ATTACHMENT_SIZE_BYTES + 1)
     if len(contents) > MAX_ATTACHMENT_SIZE_BYTES:
         raise HTTPException(
             status_code=422,
