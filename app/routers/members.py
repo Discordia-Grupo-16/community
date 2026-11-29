@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
-from app import models, moderation, ownership, permissions
+from app import models, moderation, mutes, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.events import EventPublisher, get_event_publisher
@@ -48,12 +48,15 @@ def list_members(
         raise HTTPException(status_code=403, detail="No sos miembro de este servidor")
 
     # Los roles se traen en la misma consulta: uno por miembro serían tantas
-    # consultas como miembros tenga el servidor.
+    # consultas como miembros tenga el servidor. Con los silencios pasa lo mismo:
+    # una consulta para toda la lista (SCRUM-71).
+    muted_until = mutes.active_until(db, server_id, [member.user_id for member in members])
     return {
         "data": [
             ServerMemberOut(
                 user_id=member.user_id,
                 joined_at=member.joined_at,
+                muted_until=muted_until.get(member.user_id),
                 roles=sorted(
                     (RoleOut.model_validate(mr.role) for mr in member.member_roles),
                     key=lambda role: role.position,
