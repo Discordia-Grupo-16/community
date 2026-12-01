@@ -10,6 +10,7 @@ from app.config import settings
 from app.core.error import setup_exception_handlers
 from app.core.logging import setup_logging
 from app.database import engine
+from app.domains.banned_words.routers import router as banned_words_router
 from app.domains.staff.routers import router as staff_router
 from app.events import BusEventPublisher, DisabledEventPublisher
 from app.integrations.cloudinary import init_cloudinary
@@ -43,6 +44,7 @@ app = FastAPI(title="Discordia — Community Service", lifespan=lifespan)
 setup_exception_handlers(app)
 
 app.include_router(servers.router)
+app.include_router(banned_words_router)
 app.include_router(roles.router)
 app.include_router(members.router)
 app.include_router(bans.router)
