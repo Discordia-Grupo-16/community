@@ -112,9 +112,9 @@ def test_role_ids_list_every_role_of_the_member(db: Session):
 
     payload = permissions.changed_event(db, server, [user])
 
-    assert payload["members"][0]["roleIds"] == sorted(str(r.id) for r in roles), (
-        "all the roles, the default one included, in a stable order"
-    )
+    assert payload["members"][0]["roleIds"] == sorted(
+        str(r.id) for r in roles
+    ), "all the roles, the default one included, in a stable order"
 
 
 def test_a_member_without_roles_travels_with_an_empty_list_and_not_a_missing_field(db: Session):
@@ -122,9 +122,9 @@ def test_a_member_without_roles_travels_with_an_empty_list_and_not_a_missing_fie
 
     entry = permissions.changed_event(db, server, [user])["members"][0]
 
-    assert entry["roleIds"] == [], (
-        "the consumer must tell 'no roles' from 'an old event without the field'"
-    )
+    assert (
+        entry["roleIds"] == []
+    ), "the consumer must tell 'no roles' from 'an old event without the field'"
 
 
 def test_someone_who_is_not_a_member_travels_with_no_roles(db: Session):
