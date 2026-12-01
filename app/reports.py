@@ -101,3 +101,38 @@ def has_pending(db: Session, server_id: uuid.UUID, reporter_id: uuid.UUID, key: 
         )
         .exists()
     ).scalar()
+
+
+@dataclass(frozen=True)
+class ReportGroup:
+    """The pending reports on the same message or user, newest first."""
+
+    key: GroupKey
+    channel_id: uuid.UUID | None
+    count: int
+    last_reported_at: datetime
+    reports: list[models.Report]
+
+
+DEFAULT_GROUP_PAGE = 20
+MAX_GROUP_PAGE = 50
+
+
+def pending_groups(
+    db: Session, server_id: uuid.UUID, after: GroupCursor | None, limit: int
+) -> tuple[list[ReportGroup], GroupCursor | None]:
+    return [], None
+
+
+def count_pending_groups(db: Session, server_id: uuid.UUID) -> int:
+    return 0
+
+
+def review_group(
+    db: Session,
+    server_id: uuid.UUID,
+    key: GroupKey,
+    up_to: datetime,
+    reviewer_id: uuid.UUID,
+) -> int:
+    return 0
