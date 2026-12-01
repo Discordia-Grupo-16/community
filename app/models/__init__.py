@@ -1,3 +1,4 @@
+from app.domains.banned_words.models import BannedWord
 from app.models.banned_member import BannedMember
 from app.models.category import Category
 from app.models.channel import Channel
@@ -11,6 +12,7 @@ from app.models.server_mute import ServerMute
 
 __all__ = [
     "BannedMember",
+    "BannedWord",
     "Category",
     "Channel",
     "Invitation",
