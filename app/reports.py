@@ -9,9 +9,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models
+from app.models.report import PENDING
 
 CREATED_EVENT = "community.report.created"
 REVIEWED_EVENT = "community.report.reviewed"
@@ -40,12 +42,62 @@ class GroupCursor:
 
 
 def normalize_reason(raw: str) -> str:
-    return raw
+    """The reason without its edge spaces, from 1 to 500 code points.
+
+    Counted in code points (`len` of a `str`), so an emoji counts one, the same
+    way the client counts it. The edges do not count: they are not stored.
+    """
+    reason = raw.strip()
+    if not reason:
+        raise InvalidReportReason("El motivo no puede estar vacío")
+    if len(reason) > REPORT_REASON_MAX:
+        raise InvalidReportReason(f"El motivo no puede superar los {REPORT_REASON_MAX} caracteres")
+    return reason
 
 
 def create_report(db: Session, report: models.Report) -> tuple[models.Report, bool]:
+    """Stores `report` and returns `(stored, created)`.
+
+    The two unique indexes decide, not a lookup first: two tabs submitting at the
+    same time would both pass a lookup. The insert runs in a savepoint, so a
+    conflict leaves the caller's transaction usable.
+
+    - A retry of the same submission (same reporter and `client_report_id`)
+      returns the report already stored, with `created=False`, even if it was
+      reviewed since. It is checked first: a retry of a still pending report
+      conflicts with both indexes.
+    - Otherwise a conflict means the reporter already has a pending report on the
+      same thing: `ReportAlreadyPending`.
+    """
+    try:
+        with db.begin_nested():
+            db.add(report)
+            db.flush()
+    except IntegrityError:
+        existing = (
+            db.query(models.Report)
+            .filter(
+                models.Report.reporter_id == report.reporter_id,
+                models.Report.client_report_id == report.client_report_id,
+            )
+            .first()
+        )
+        if existing is not None:
+            return existing, False
+        raise ReportAlreadyPending() from None
     return report, True
 
 
 def has_pending(db: Session, server_id: uuid.UUID, reporter_id: uuid.UUID, key: GroupKey) -> bool:
-    return False
+    """Whether the reporter has a pending report on that message or user in that server."""
+    return db.query(
+        db.query(models.Report)
+        .filter(
+            models.Report.server_id == server_id,
+            models.Report.reporter_id == reporter_id,
+            models.Report.target_type == key.target_type,
+            models.Report.target_id == key.target_id,
+            models.Report.status == PENDING,
+        )
+        .exists()
+    ).scalar()
