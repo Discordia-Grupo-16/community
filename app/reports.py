@@ -9,11 +9,13 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy import func, literal, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import models
-from app.models.report import PENDING
+from app.database import utcnow
+from app.models.report import PENDING, REVIEWED
 
 CREATED_EVENT = "community.report.created"
 REVIEWED_EVENT = "community.report.reviewed"
@@ -118,14 +120,87 @@ DEFAULT_GROUP_PAGE = 20
 MAX_GROUP_PAGE = 50
 
 
+def _pending_in(server_id: uuid.UUID):
+    return (models.Report.server_id == server_id, models.Report.status == PENDING)
+
+
 def pending_groups(
     db: Session, server_id: uuid.UUID, after: GroupCursor | None, limit: int
 ) -> tuple[list[ReportGroup], GroupCursor | None]:
-    return [], None
+    """A page of pending groups and the cursor of the next one (None on the last).
+
+    Groups go from the one with the newest report to the oldest, tied by the key,
+    so two groups with the same date never repeat or skip between pages. Each
+    group brings all its pending reports, newest first.
+    """
+    last = func.max(models.Report.created_at).label("last_reported_at")
+    keys = (
+        select(models.Report.target_type, models.Report.target_id, last)
+        .where(*_pending_in(server_id))
+        .group_by(models.Report.target_type, models.Report.target_id)
+    )
+    if after is not None:
+        keys = keys.having(
+            tuple_(last, models.Report.target_type, models.Report.target_id)
+            < tuple_(
+                literal(after.last_reported_at),
+                literal(after.key.target_type),
+                literal(after.key.target_id),
+            )
+        )
+    keys = keys.order_by(
+        last.desc(), models.Report.target_type.desc(), models.Report.target_id.desc()
+    ).limit(limit + 1)
+    rows = db.execute(keys).all()
+
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    if not rows:
+        return [], None
+
+    by_key: dict[GroupKey, list[models.Report]] = {
+        GroupKey(row.target_type, row.target_id): [] for row in rows
+    }
+    reports = (
+        db.query(models.Report)
+        .filter(
+            *_pending_in(server_id),
+            tuple_(models.Report.target_type, models.Report.target_id).in_(
+                [(key.target_type, key.target_id) for key in by_key]
+            ),
+        )
+        .order_by(models.Report.created_at.desc(), models.Report.id.desc())
+        .all()
+    )
+    for report in reports:
+        by_key[GroupKey(report.target_type, report.target_id)].append(report)
+
+    groups = [
+        ReportGroup(
+            key=key,
+            # The channel of the newest report: every report of a message names it.
+            channel_id=items[0].channel_id,
+            count=len(items),
+            last_reported_at=items[0].created_at,
+            reports=items,
+        )
+        for key, items in by_key.items()
+    ]
+    if not has_more:
+        return groups, None
+    tail = groups[-1]
+    return groups, GroupCursor(last_reported_at=tail.last_reported_at, key=tail.key)
 
 
 def count_pending_groups(db: Session, server_id: uuid.UUID) -> int:
-    return 0
+    """How many groups have a pending report. Computed, never stored."""
+    groups = (
+        select(models.Report.target_type, models.Report.target_id)
+        .where(*_pending_in(server_id))
+        .group_by(models.Report.target_type, models.Report.target_id)
+        .subquery()
+    )
+    return db.execute(select(func.count()).select_from(groups)).scalar_one()
 
 
 def review_group(
@@ -135,4 +210,22 @@ def review_group(
     up_to: datetime,
     reviewer_id: uuid.UUID,
 ) -> int:
-    return 0
+    """Marks as reviewed the pending reports of the group created up to `up_to`.
+
+    `up_to` is the newest report the moderator had on the card: a report created
+    later stays pending and brings the group back. One UPDATE, so two moderators
+    reviewing at once cannot both change the same rows; the second gets 0.
+    Returns how many reports changed.
+    """
+    result = db.execute(
+        update(models.Report)
+        .where(
+            *_pending_in(server_id),
+            models.Report.target_type == key.target_type,
+            models.Report.target_id == key.target_id,
+            models.Report.created_at <= up_to,
+        )
+        .values(status=REVIEWED, reviewed_at=utcnow(), reviewed_by=reviewer_id)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount
