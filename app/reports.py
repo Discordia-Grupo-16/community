@@ -229,3 +229,29 @@ def review_group(
         .execution_options(synchronize_session=False)
     )
     return result.rowcount
+
+
+def is_member(db: Session, server: models.Server, user_id: uuid.UUID) -> bool:
+    """The owner, or anyone with a membership row in the server."""
+    if server.owner_id == user_id:
+        return True
+    return db.query(
+        db.query(models.ServerMember)
+        .filter(
+            models.ServerMember.server_id == server.id,
+            models.ServerMember.user_id == user_id,
+        )
+        .exists()
+    ).scalar()
+
+
+def created_event(report: models.Report) -> dict:
+    """The payload of `community.report.created`. Never the reason."""
+    return {
+        "reportId": str(report.id),
+        "serverId": str(report.server_id),
+        "reporterId": str(report.reporter_id),
+        "targetType": report.target_type,
+        "targetId": str(report.target_id),
+        "channelId": str(report.channel_id) if report.channel_id else None,
+    }
