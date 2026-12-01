@@ -1,8 +1,18 @@
 import uuid
-from datetime import datetime
-from typing import Generic, TypeVar
+from datetime import datetime, timezone
+from enum import StrEnum
+from typing import Annotated, Generic, TypeVar
 
-from pydantic import BaseModel, Field, computed_field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    computed_field,
+    field_validator,
+)
+from pydantic.alias_generators import to_camel
 
 from app import mutes, permissions
 
@@ -11,6 +21,17 @@ T = TypeVar("T")
 
 class DataResponse(BaseModel, Generic[T]):
     data: T
+
+
+# A date in UTC ending in `Z`, with its microseconds: a report's `lastReportedAt`
+# comes back as the review's `upTo`, and has to name the same instant.
+UtcDatetime = Annotated[
+    datetime,
+    PlainSerializer(
+        lambda dt: dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        return_type=str,
+    ),
+]
 
 
 # --- Category ---
@@ -231,3 +252,82 @@ class MuteOut(BaseModel):
     muted_by: uuid.UUID
 
     model_config = {"from_attributes": True}
+
+
+# --- Reports (ADR-0020) ---
+#
+# camelCase on the wire, as `procesos/convenciones.md` asks: the report endpoints
+# are new, so they do not inherit the snake_case of the older ones.
+
+
+class _CamelModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+
+class ReportTargetType(StrEnum):
+    MESSAGE = "message"
+    USER = "user"
+
+
+class ReportCreate(_CamelModel):
+    """Body of `POST /servers/{id}/reports`.
+
+    The reason is a plain string here: its length is checked after the other
+    rules, so the answer never tells a non-member whether their reason was valid.
+    """
+
+    target_type: ReportTargetType
+    target_id: uuid.UUID
+    channel_id: uuid.UUID | None = None
+    reason: str = Field(max_length=2000)
+    client_report_id: uuid.UUID
+
+
+class ReportOut(_CamelModel):
+    id: uuid.UUID
+    server_id: uuid.UUID
+    target_type: ReportTargetType
+    target_id: uuid.UUID
+    channel_id: uuid.UUID | None
+    reason: str
+    status: str
+    created_at: UtcDatetime
+
+
+class MyPendingReportOut(_CamelModel):
+    pending: bool
+
+
+class ReportEntryOut(_CamelModel):
+    id: uuid.UUID
+    reporter_id: uuid.UUID
+    reason: str
+    created_at: UtcDatetime
+
+
+class ReportGroupOut(_CamelModel):
+    target_type: ReportTargetType
+    target_id: uuid.UUID
+    channel_id: uuid.UUID | None
+    count: int
+    last_reported_at: UtcDatetime
+    reports: list[ReportEntryOut]
+
+
+class ReportGroupPageMeta(_CamelModel):
+    next_cursor: str | None
+
+
+class ReportGroupPageOut(_CamelModel):
+    data: list[ReportGroupOut]
+    meta: ReportGroupPageMeta
+
+
+class ReportSummaryOut(_CamelModel):
+    pending_groups: int
+
+
+class ReportReviewCreate(_CamelModel):
+    target_type: ReportTargetType
+    target_id: uuid.UUID
+    up_to: AwareDatetime
