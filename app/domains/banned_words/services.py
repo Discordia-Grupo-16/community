@@ -85,8 +85,8 @@ class BannedWordsService:
             self.repository.session,
             server,
             current_user,
-            permissions.MANAGE_SERVER,
-            "No tenés permiso para editar las palabras baneadas de este servidor",
+            permissions.MODERATE_MEMBERS,
+            "No tenés permiso de moderación para editar las palabras baneadas de este servidor",
         )
         return server
 

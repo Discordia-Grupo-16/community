@@ -2,7 +2,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 
-from app import models
+from app import models, permissions
 
 
 def _create_server(client: TestClient, headers: dict) -> str:
@@ -91,7 +91,7 @@ def test_banning_same_word_is_idempotent(client: TestClient, auth_headers: dict,
     assert len(listed.json()["data"]) == 1
 
 
-def test_banned_words_requires_server_and_manage_permission(
+def test_banned_words_requires_server_and_moderate_members_permission(
     client: TestClient, auth_headers: dict, db
 ):
     missing_server_id = str(uuid.uuid4())
@@ -108,31 +108,60 @@ def test_banned_words_requires_server_and_manage_permission(
     assert response.status_code == 404
 
     server_id = _create_server(client, auth_headers)
-    member_id = uuid.uuid4()
-    db.add(models.ServerMember(server_id=uuid.UUID(server_id), user_id=member_id))
-    db.commit()
-    unauthorized_headers = {"X-User-Id": str(member_id)}
+
+    role_ids = {}
+    for role_name, permission in (
+        ("Moderator", permissions.MODERATE_MEMBERS),
+        ("Server manager", permissions.MANAGE_SERVER),
+    ):
+        role_response = client.post(
+            f"/servers/{server_id}/roles/",
+            data={"name": role_name},
+            headers=auth_headers,
+        )
+        assert role_response.status_code == 201
+        role_id = role_response.json()["data"]["id"]
+        role = db.query(models.Role).filter(models.Role.id == uuid.UUID(role_id)).first()
+        role.permissions = permission
+        member = models.ServerMember(server_id=uuid.UUID(server_id), user_id=uuid.uuid4())
+        db.add(member)
+        db.flush()
+        db.add(models.MemberRole(member_id=member.id, role_id=role.id))
+        db.flush()
+        role_ids[role_name] = {"headers": {"X-User-Id": str(member.user_id)}}
+
+    moderator_headers = role_ids["Moderator"]["headers"]
+    server_manager_headers = role_ids["Server manager"]["headers"]
 
     created = client.post(
         "/banned_words",
         json={"server_id": server_id, "word": "alpha"},
-        headers=auth_headers,
+        headers=moderator_headers,
     )
+    assert created.status_code == 201
     word_id = created.json()["data"]["id"]
 
     response = client.post(
         "/banned_words",
-        json={"server_id": server_id, "word": "alpha"},
-        headers=unauthorized_headers,
+        json={"server_id": server_id, "word": "beta"},
+        headers=server_manager_headers,
     )
     assert response.status_code == 403
-    response = client.get(f"/banned_words?server_id={server_id}", headers=unauthorized_headers)
+    response = client.get(f"/banned_words?server_id={server_id}", headers=server_manager_headers)
     assert response.status_code == 403
     response = client.delete(
         f"/banned_words/{word_id}?server_id={server_id}",
-        headers=unauthorized_headers,
+        headers=server_manager_headers,
     )
     assert response.status_code == 403
+
+    response = client.get(f"/banned_words?server_id={server_id}", headers=moderator_headers)
+    assert response.status_code == 200
+    response = client.delete(
+        f"/banned_words/{word_id}?server_id={server_id}",
+        headers=moderator_headers,
+    )
+    assert response.status_code == 204
 
 
 def test_banned_words_returns_not_found_for_missing_word_or_server(

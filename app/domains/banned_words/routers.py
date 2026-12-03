@@ -34,7 +34,7 @@ CurrentUserDep = Annotated[uuid.UUID, Depends(get_current_user)]
 _SERVER_ERRORS = {
     status.HTTP_404_NOT_FOUND: problem_response_spec("El servidor no existe"),
     status.HTTP_403_FORBIDDEN: problem_response_spec(
-        "El usuario no tiene permisos para editar las palabras baneadas"
+        "El usuario no tiene el permiso MODERATE_MEMBERS para editar las palabras baneadas"
     ),
 }
 
@@ -42,7 +42,7 @@ _SERVER_ERRORS = {
 @router.post(
     "",
     summary="Agregar una palabra a la lista de baneadas",
-    description="Agrega una palabra baneada al servidor indicado. Requiere el permiso MANAGE_SERVER.",
+    description="Agrega una palabra baneada al servidor indicado. Requiere el permiso MODERATE_MEMBERS.",
     response_model=BannedWordWrapper,
     status_code=status.HTTP_201_CREATED,
     responses={
@@ -66,7 +66,7 @@ def ban_word(
     summary="Listar las palabras baneadas de un servidor",
     description=(
         "Devuelve las palabras baneadas del servidor indicado con paginación por limit y offset. "
-        "Requiere el permiso MANAGE_SERVER."
+        "Requiere el permiso MODERATE_MEMBERS."
     ),
     response_model=BannedWordListResponse,
     responses=_SERVER_ERRORS,
@@ -86,7 +86,7 @@ def list_banned_words(
     summary="Desbanear una palabra",
     description=(
         "Elimina la palabra baneada identificada por word_id del servidor indicado. "
-        "Requiere el permiso MANAGE_SERVER."
+        "Requiere el permiso MODERATE_MEMBERS."
     ),
     status_code=status.HTTP_204_NO_CONTENT,
     responses={
