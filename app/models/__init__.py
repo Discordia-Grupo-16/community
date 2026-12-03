@@ -1,3 +1,4 @@
+from app.models.audit_log_entry import AuditLogEntry
 from app.models.banned_member import BannedMember
 from app.models.category import Category
 from app.models.channel import Channel
@@ -11,6 +12,7 @@ from app.models.server_member import ServerMember
 from app.models.server_mute import ServerMute
 
 __all__ = [
+    "AuditLogEntry",
     "BannedMember",
     "Category",
     "Channel",
