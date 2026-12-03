@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-11-12
-- **Decisores:** Milton (dueño de SCRUM-65), con Luis como referente de `community`
+- **Decisores:** Milton (dueño de SCRUM-65), con Felipe como referente de `community`
 - **Servicios afectados:** `community`; el CORS de `api-gateway`; la lista de roles de `web-app` y
   `mobile`
 - **Historias:** SCRUM-65 (reordenar la jerarquía de roles), SCRUM-60 (crear rol), SCRUM-63 (rol
