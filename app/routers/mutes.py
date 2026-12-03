@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from app import models, moderation, mutes, ownership, permissions
+from app import audit_log, models, moderation, mutes, ownership, permissions
 from app.database import get_db, utcnow
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
@@ -39,6 +39,9 @@ def mute_member(
 
     Publishes `community.member.muted` after the commit. Nothing is published
     when the mute expires: `chat` compares `mutedUntil` with its own clock.
+
+    Every mute applied leaves its entry in the audit log, with the duration and
+    the end, in the same transaction: muting again leaves another one.
     """
     server = ownership.lock_server(db, server_id)
     if not server:
@@ -67,6 +70,9 @@ def mute_member(
         db.add(mute)
     mute.muted_until = muted_until
     mute.muted_by = current_user
+    entry = audit_log.record_mute(
+        db, server_id, current_user, user_id, body.duration_seconds, muted_until
+    )
     db.commit()
 
     publisher.publish(
@@ -78,6 +84,7 @@ def mute_member(
         },
         x_correlation_id,
     )
+    audit_log.announce_recorded(entry, x_correlation_id, publisher)
     return {"data": MuteOut(user_id=user_id, muted_until=muted_until, muted_by=current_user)}
 
 
@@ -104,8 +111,9 @@ def unmute_member(
     moderators lifting at once both get 204, and the second matches no rows.
     The event is published only if the deleted row was still in force. An
     expired row is deleted all the same, but silently: for everyone it was no
-    longer muted, and the audit log (SCRUM-72) must not record that something
-    already over was lifted.
+    longer muted, and the audit log must not record that something already
+    over was lifted. Its entry is written under the same condition, before the
+    commit.
     """
     server = ownership.lock_server(db, server_id)
     if not server:
@@ -129,11 +137,14 @@ def unmute_member(
         .where(models.ServerMute.server_id == server_id, models.ServerMute.user_id == user_id)
         .returning(models.ServerMute.muted_until)
     ).scalar_one_or_none()
+    was_in_force = lifted_until is not None and lifted_until > utcnow()
+    entry = audit_log.record_unmute(db, server_id, current_user, user_id) if was_in_force else None
     db.commit()
 
-    if lifted_until is not None and lifted_until > utcnow():
+    if was_in_force:
         publisher.publish(
             mutes.UNMUTED_EVENT,
             {"serverId": str(server_id), "userId": str(user_id)},
             x_correlation_id,
         )
+        audit_log.announce_recorded(entry, x_correlation_id, publisher)

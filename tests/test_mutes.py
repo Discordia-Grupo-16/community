@@ -13,6 +13,11 @@ NO_PERMISSION_UNMUTE = "No tenés permiso para levantar silencios en este servid
 HIERARCHY = "No podés moderar a un miembro con jerarquía igual o superior a la tuya"
 
 
+def _without_audit_log(published: list) -> list:
+    """The events of the mute itself: its entry in the audit log goes with its own."""
+    return [e for e in published if e[0] != "community.audit-entry.recorded"]
+
+
 def _server(client: TestClient, headers: dict) -> str:
     res = client.post("/servers/", data={"name": "Test Server"}, headers=headers)
     assert res.status_code == 201
@@ -130,7 +135,7 @@ def test_muting_publishes_member_muted_with_a_utc_date(
     published.clear()
     res = _mute(client, auth_headers, server_id, target)
 
-    assert published == [
+    assert _without_audit_log(published) == [
         (
             mutes.MUTED_EVENT,
             {
@@ -174,7 +179,7 @@ def test_muting_again_replaces_the_duration_and_publishes_again(
         first.json()["data"]["muted_until"]
     )
     assert _count(db, server_id, target) == 1
-    assert [event for event, _ in published] == [mutes.MUTED_EVENT]
+    assert [event for event, _ in _without_audit_log(published)] == [mutes.MUTED_EVENT]
 
 
 # --- CA4: permission and hierarchy ---
@@ -339,7 +344,9 @@ def test_lifting_deletes_the_mute_and_publishes_unmuted(
 
     assert res.status_code == 204
     assert _count(db, server_id, target) == 0
-    assert published == [(mutes.UNMUTED_EVENT, {"serverId": server_id, "userId": str(target)})]
+    assert _without_audit_log(published) == [
+        (mutes.UNMUTED_EVENT, {"serverId": server_id, "userId": str(target)})
+    ]
 
 
 def test_lifting_a_mute_that_does_not_exist_is_204_and_publishes_nothing(
@@ -385,7 +392,7 @@ def test_lifting_works_for_someone_who_already_left(
 
     assert res.status_code == 204
     assert _count(db, server_id, target) == 0
-    assert [event for event, _ in published] == [mutes.UNMUTED_EVENT]
+    assert [event for event, _ in _without_audit_log(published)] == [mutes.UNMUTED_EVENT]
 
 
 def test_lifting_without_the_bit_is_403(client: TestClient, db: Session, published: list):
