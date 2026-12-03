@@ -1,7 +1,7 @@
 """add banned words
 
 Revision ID: 91d2b7c4e6f8
-Revises: f1a3c5e7b9d2, a7c9e1b3d5f2
+Revises: a7c9e1b3d5f2
 Create Date: 2026-12-01 01:00:00
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "91d2b7c4e6f8"
-down_revision: tuple[str, str] | None = ("f1a3c5e7b9d2", "a7c9e1b3d5f2")
+down_revision: str | None = "a7c9e1b3d5f2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
