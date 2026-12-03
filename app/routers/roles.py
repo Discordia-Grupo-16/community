@@ -1,11 +1,11 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, permissions, role_deletion
+from app import audit_log, models, ownership, permissions, role_deletion
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
@@ -249,11 +249,25 @@ def delete_role(
 
     Los chequeos y el borrado viven en `role_deletion`; acá se resuelve el
     servidor, se commitea y se publica después del commit.
+
+    Toma el lock del servidor, así dos eliminaciones simultáneas del mismo rol
+    dejan una sola entrada en el registro de auditoría: la segunda espera y
+    responde 404. La entrada guarda el nombre que tenía el rol, leído antes de
+    borrarlo, y va en la misma transacción que el borrado.
     """
-    server = _get_server_or_404(server_id, db)
+    server = ownership.lock_server(db, server_id)
+    if not server:
+        raise HTTPException(status_code=404, detail="Servidor no encontrado")
+    role_name = db.scalar(
+        select(models.Role.name).where(
+            models.Role.id == role_id, models.Role.server_id == server.id
+        )
+    )
     affected = role_deletion.delete(db, server, current_user, role_id)
+    entry = audit_log.record_role_delete(db, server.id, current_user, role_name)
     db.commit()
     role_deletion.announce_deleted(db, server, role_id, affected, x_correlation_id, publisher)
+    audit_log.announce_recorded(entry, x_correlation_id, publisher)
 
 
 def _member_or_404(db: Session, server_id: uuid.UUID, user_id: uuid.UUID):
