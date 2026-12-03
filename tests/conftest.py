@@ -5,6 +5,9 @@ from collections.abc import Generator
 # dependency_overrides (see RecordingEventPublisher below).
 # Must run before any `app` import: settings is read once at module load.
 os.environ["EVENT_BUS_ENABLED"] = "false"
+os.environ["DATABASE_URL"] = (
+    "postgresql+psycopg://postgres:postgres@localhost:5432/community_test_db"
+)
 
 import pytest
 from fastapi.testclient import TestClient

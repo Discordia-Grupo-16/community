@@ -163,7 +163,11 @@ def test_deleting_publishes_the_permissions_and_the_deletion(
     assert published == [
         (
             permissions.CHANGED_EVENT,
-            {"serverId": server_id, "members": [{"userId": str(m), "permissions": 0}]},
+            {
+                "serverId": server_id,
+                # The role is gone: the member is announced without it.
+                "members": [{"userId": str(m), "permissions": 0, "roleIds": []}],
+            },
         ),
         (role_deletion.ROLE_DELETED_EVENT, {"serverId": server_id, "roleId": role_id}),
     ]
