@@ -1,5 +1,5 @@
-import uuid
 import unicodedata
+import uuid
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -15,9 +15,7 @@ class BanWordRequest(BaseModel):
             return word
         decomposed = unicodedata.normalize("NFD", word.strip().lower())
         return "".join(
-            character
-            for character in decomposed
-            if unicodedata.category(character) != "Mn"
+            character for character in decomposed if unicodedata.category(character) != "Mn"
         )
 
 
