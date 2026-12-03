@@ -18,6 +18,7 @@ from app.routers import (
     bans,
     categories,
     channels,
+    files,
     members,
     mutes,
     reports,
@@ -66,6 +67,7 @@ app.include_router(invitations_join_router)
 app.include_router(ownership_router)
 app.include_router(ownership_me_router)
 app.include_router(staff_router)
+app.include_router(files.router)
 
 
 @app.get("/livez")
