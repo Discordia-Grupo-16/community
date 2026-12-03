@@ -224,6 +224,15 @@ def test_ban_word_rejects_invalid_body_and_word(client: TestClient, auth_headers
     for body in invalid_requests:
         response = client.post("/banned_words", json=body, headers=auth_headers)
         assert response.status_code == 422, body
+        assert response.headers["content-type"] == "application/problem+json"
+        assert response.json()["status"] == 422
+        assert response.json()["instance"] == "/banned_words"
+
+    word_schema = client.get("/openapi.json").json()["components"]["schemas"]["BanWordRequest"][
+        "properties"
+    ]["word"]
+    assert word_schema["minLength"] == 1
+    assert word_schema["maxLength"] == 20
 
 
 def test_banned_word_list_rejects_invalid_query_parameters(client: TestClient, auth_headers: dict):

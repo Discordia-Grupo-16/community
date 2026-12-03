@@ -1,4 +1,3 @@
-import unicodedata
 import uuid
 
 from fastapi import HTTPException
@@ -24,15 +23,7 @@ class BannedWordsService:
         self, body: BanWordRequest, current_user: uuid.UUID, correlation_id: str
     ) -> BannedWordResponse:
         server = self._authorize(body.server_id, current_user)
-        word = _normalize_word(body.word)
-        if not word:
-            raise HTTPException(status_code=422, detail="La palabra no puede estar vacía")
-        if len(word) > 20:
-            raise HTTPException(
-                status_code=422, detail="La palabra no puede superar los 20 caracteres"
-            )
-
-        banned_word, created = self.repository.add_word(server.id, word)
+        banned_word, created = self.repository.add_word(server.id, body.word)
         if created:
             self.publisher.publish(
                 "community.banned-word.created",
@@ -94,8 +85,3 @@ class BannedWordsService:
     @staticmethod
     def _response(word: models.BannedWord) -> BannedWordResponse:
         return BannedWordResponse(id=word.id, server_id=word.server_id, word=word.word)
-
-
-def _normalize_word(word: str) -> str:
-    decomposed = unicodedata.normalize("NFD", word.strip().lower())
-    return "".join(character for character in decomposed if unicodedata.category(character) != "Mn")
