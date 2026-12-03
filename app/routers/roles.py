@@ -1,15 +1,15 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Response, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, permissions, role_deletion
+from app import models, ownership, permissions, role_deletion, role_order
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
-from app.schemas import DataResponse, RoleOut, RolePermissionsUpdate
+from app.schemas import DataResponse, RoleOrderUpdate, RoleOut, RolePermissionsUpdate
 
 router = APIRouter(prefix="/servers/{server_id}/roles", tags=["roles"])
 
@@ -66,40 +66,69 @@ def _require_manage_roles(db: Session, server, current_user: uuid.UUID):
 def _make_room_at_the_bottom(db: Session, server_id: uuid.UUID) -> int:
     """Hace lugar para un rol nuevo abajo de la jerarquía y devuelve su posición.
 
-    Un rol nuevo nace **justo encima del más bajo del servidor**, y todo lo que
-    estaba encima sube un lugar. Es lo que hace Discord, y la razón no es la
-    costumbre: el rol más bajo es el que tiene todo el mundo —el `everyone` que
-    se crea con el servidor (SCRUM-63)—, así que un rol por debajo de ese no
-    serviría para nada en la jerarquía. Todos los miembros ya están a la altura
-    de ese piso, y la regla 4 del ADR-0011 pide estar *estrictamente* por
-    encima, así que nadie podría usarlo para moderar a nadie.
+    Un rol nuevo nace **justo encima del rol por defecto**, y todo lo que estaba
+    encima sube un lugar. El rol por defecto es el `everyone` que tiene todo el
+    mundo (SCRUM-63): un rol por debajo de ese no le sirve a nadie para moderar,
+    porque la regla 4 del ADR-0011 pide estar *estrictamente* por encima. Ver
+    `docs/adr/0001-posicion-de-los-roles-nuevos.md`.
 
-    Antes la posición era la cantidad de roles, o sea que cada rol nuevo nacía
-    por encima de todos los anteriores. Como no hay endpoint para reordenar
-    (SCRUM-65), el orden de creación decidía quién manda para siempre: un rol
-    con MANAGE_ROLES creado antes no podía editar un rol más débil creado
-    después. Ver `docs/adr/0001-posicion-de-los-roles-nuevos.md`.
+    Desde que se puede reordenar (SCRUM-65), puede haber roles por debajo del rol
+    por defecto: esos quedan donde están. Sin rol por defecto, el rol nuevo nace
+    encima del más bajo. Ver `docs/adr/0002-reordenar-la-jerarquia-de-roles.md`.
 
     Las posiciones quedan distintas entre sí, que es lo que la jerarquía
     necesita para no empatar.
     """
-    lowest = (
-        db.query(func.min(models.Role.position)).filter(models.Role.server_id == server_id).scalar()
-    )
-    if lowest is None:
+    default = permissions.default_role(db, server_id)
+    if default is not None:
+        floor = default.position or 0
+    else:
+        floor = (
+            db.query(func.min(models.Role.position))
+            .filter(models.Role.server_id == server_id)
+            .scalar()
+        )
+    if floor is None:
         # Un servidor sin ningún rol. No pasa con los que crea este servicio,
         # que nacen con `everyone`, pero sí con los que quedaron de antes.
         return 0
 
     db.query(models.Role).filter(
         models.Role.server_id == server_id,
-        models.Role.position > lowest,
+        models.Role.position > floor,
     ).update(
         {models.Role.position: models.Role.position + 1},
         synchronize_session=False,
     )
     db.flush()
-    return lowest + 1
+    return floor + 1
+
+
+@router.put("/order", response_model=DataResponse[list[RoleOut]])
+def reorder_roles(
+    server_id: uuid.UUID,
+    body: RoleOrderUpdate,
+    response: Response,
+    db: Session = Depends(get_db),
+    current_user: uuid.UUID = Depends(get_current_user),
+    if_match: str | None = Header(default=None),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
+):
+    """Reordena la jerarquía de roles (SCRUM-65, Reordenar jerarquía de roles).
+
+    Los chequeos y la renumeración viven en `role_order`; acá se resuelve el
+    servidor, se commitea y se publica después del commit, solo si el orden
+    cambió. Va antes de las rutas con `/{role_id}`, igual que el resto de los
+    segmentos fijos.
+    """
+    server = _get_server_or_404(server_id, db)
+    roles, changed = role_order.reorder(db, server, current_user, body.role_ids, if_match)
+    if changed:
+        db.commit()
+        role_order.announce_reordered(server, x_correlation_id, publisher)
+    response.headers["ETag"] = role_order.order_etag(roles)
+    return {"data": roles}
 
 
 @router.post("/", response_model=DataResponse[RoleOut], status_code=status.HTTP_201_CREATED)
@@ -126,6 +155,9 @@ def create_role(
     server = _get_server_or_404(server_id, db)
     _require_manage_roles(db, server, current_user)
 
+    # El lock serializa la creación con un reorden del mismo servidor: si no,
+    # el rol nuevo podría quedar a la misma altura que otro.
+    ownership.lock_server(db, server_id)
     position = _make_room_at_the_bottom(db, server_id)
 
     role = models.Role(
@@ -462,15 +494,24 @@ def set_default_role(
 @router.get("/", response_model=DataResponse[list[RoleOut]])
 def list_roles(
     server_id: uuid.UUID,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
 ):
+    """Los roles de abajo hacia arriba, con el ETag del orden para reordenarlos.
+
+    El desempate por id hace que dos lecturas den el mismo orden y el mismo
+    ETag. `no-store` evita que un caché devuelva una lista vieja con un ETag
+    viejo: el ETag solo identifica el orden, no el resto de cada rol.
+    """
     _get_server_or_404(server_id, db)
     _require_member(db, server_id, current_user)
     roles = (
         db.query(models.Role)
         .filter(models.Role.server_id == server_id)
-        .order_by(models.Role.position)
+        .order_by(models.Role.position, models.Role.id)
         .all()
     )
+    response.headers["ETag"] = role_order.order_etag(roles)
+    response.headers["Cache-Control"] = "no-store"
     return {"data": roles}
