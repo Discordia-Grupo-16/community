@@ -95,6 +95,12 @@ class ServerOut(BaseModel):
 # --- Role ---
 
 
+class RoleOrderUpdate(BaseModel):
+    """El orden completo de los roles, del más bajo al más alto, como lo devuelve el GET."""
+
+    role_ids: list[uuid.UUID]
+
+
 class RolePermissionsUpdate(BaseModel):
     """Permisos de un rol, por nombre.
 
