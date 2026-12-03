@@ -331,3 +331,37 @@ class ReportReviewCreate(_CamelModel):
     target_type: ReportTargetType
     target_id: uuid.UUID
     up_to: AwareDatetime
+
+
+# --- Audit log ---
+#
+# snake_case on the wire, like the moderation endpoints it records. The dates go
+# in UTC with `Z`.
+
+
+class AuditLogEntryOut(BaseModel):
+    """One entry. Each action carries only its fields; the others go as null.
+
+    Only ids: names and photos are identity's, and the client resolves them.
+    """
+
+    id: uuid.UUID
+    action: str
+    actor_id: uuid.UUID
+    target_user_id: uuid.UUID | None
+    target_role_name: str | None
+    ban_reason: str | None
+    mute_duration_seconds: int | None
+    muted_until: UtcDatetime | None
+    created_at: UtcDatetime
+
+    model_config = {"from_attributes": True}
+
+
+class AuditLogPageMeta(BaseModel):
+    has_more: bool
+
+
+class AuditLogPage(BaseModel):
+    data: list[AuditLogEntryOut]
+    meta: AuditLogPageMeta
