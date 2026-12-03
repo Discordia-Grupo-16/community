@@ -94,6 +94,7 @@ Cada operación que modifica estado publica un evento al exchange `discordia.eve
 | `community.role.deleted` | Se elimina un rol, aunque nadie lo tuviera (SCRUM-64). Si alguien lo tenía, va además `community.member.permissions-changed` con sus permisos recalculados |
 | `community.report.created` | Un miembro reporta un mensaje o un usuario (ADR-0020). No en el reintento del mismo envío. No lleva el motivo |
 | `community.report.reviewed` | Un moderador marca como revisado un grupo de reportes, solo si cambió alguno |
+| `community.audit-entry.recorded` | Una acción de moderación queda en el registro de auditoría: expulsar, banear, revocar un baneo, silenciar, levantar un silencio o eliminar un rol. Una vez por entrada, solo si la acción se aplicó. Lleva `{ serverId, entryId, action }`, nunca el motivo del baneo |
 
 El servicio no arranca si RabbitMQ no está disponible: `connect()` falla en el lifespan. El `restart: unless-stopped` del docker-compose recupera el contenedor cuando el broker levanta.
 

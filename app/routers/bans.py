@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, moderation, ownership, permissions
+from app import audit_log, models, moderation, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
@@ -123,6 +123,9 @@ def ban_member(
     responde igual. El chequeo va antes de la jerarquía porque responde "¿el
     estado que se pide ya es el actual?", y para eso alcanza con tener el
     permiso.
+
+    El baneo que se guarda deja su entrada en el registro de auditoría, con el
+    motivo, en la misma transacción. Un baneo repetido no deja otra.
     """
     # El 422 va antes que todo lo demás, como en `create_role`: es validación de
     # entrada pura, no depende del estado del servidor, así que no puede filtrar
@@ -165,6 +168,7 @@ def ban_member(
         )
     )
     transfer = ownership.cancel_on_departure(db, server_id, user_id)
+    entry = audit_log.record_ban(db, server_id, current_user, user_id, reason or None)
     try:
         db.commit()
     except IntegrityError:
@@ -183,3 +187,4 @@ def ban_member(
     )
     if transfer is not None:
         ownership.announce_changed(transfer, x_correlation_id, publisher)
+    audit_log.announce_recorded(entry, x_correlation_id, publisher)
