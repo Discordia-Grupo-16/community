@@ -1,6 +1,6 @@
 # ADR-0001 (community): Un rol nuevo nace abajo de la jerarquía
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado. Modificado parcialmente por el [ADR-0002](0002-reordenar-la-jerarquia-de-roles.md) (dónde nace un rol y roles por debajo del rol por defecto)
 - **Fecha:** 2026-10-21
 - **Decisores:** Persona 2 (dueña de Roles y Permisos en el CP2) lo propone en la review de
   community#16; Felipe lo decide como referente de `community`
