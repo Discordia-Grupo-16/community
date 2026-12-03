@@ -91,6 +91,32 @@ def test_banning_same_word_is_idempotent(client: TestClient, auth_headers: dict,
     assert len(listed.json()["data"]) == 1
 
 
+def test_banned_words_are_normalized_before_storage_and_duplicate_check(
+    client: TestClient, auth_headers: dict, published: list
+):
+    server_id = _create_server(client, auth_headers)
+    published.clear()
+
+    responses = [
+        client.post(
+            "/banned_words",
+            json={"server_id": server_id, "word": word},
+            headers=auth_headers,
+        )
+        for word in ("  Spám  ", "spam", "SPAM")
+    ]
+
+    assert all(response.status_code == 201 for response in responses)
+    assert responses[0].json() == responses[1].json() == responses[2].json()
+    assert responses[0].json()["data"]["word"] == "spam"
+    assert [event_type for event_type, _ in published] == ["community.banned-word.created"]
+
+    listed = client.get(f"/banned_words?server_id={server_id}", headers=auth_headers)
+    assert listed.status_code == 200
+    assert listed.json()["meta"]["total"] == 1
+    assert [item["word"] for item in listed.json()["data"]] == ["spam"]
+
+
 def test_banned_words_requires_server_and_moderate_members_permission(
     client: TestClient, auth_headers: dict, db
 ):
