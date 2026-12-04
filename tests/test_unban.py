@@ -174,11 +174,12 @@ def test_revoking_someone_who_was_never_banned_is_204(
     assert res.status_code == 204
 
 
-def test_revoking_publishes_nothing(
+def test_revoking_publishes_only_the_audit_log_entry(
     client: TestClient, auth_headers: dict, db: Session, published: list
 ):
     # Nobody consumes an "unbanned" event: coming back publishes
-    # `community.member.joined` like any other join.
+    # `community.member.joined` like any other join. The only event is the one
+    # of its entry in the audit log.
     server_id = _server(client, auth_headers)
     target = uuid.uuid4()
     _banned(db, server_id, target, OWNER)
@@ -187,7 +188,7 @@ def test_revoking_publishes_nothing(
     res = _revoke(client, auth_headers, server_id, target)
 
     assert res.status_code == 204
-    assert published == []
+    assert [event_type for event_type, _ in published] == ["community.audit-entry.recorded"]
 
 
 def test_revoking_only_touches_that_server(

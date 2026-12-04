@@ -106,7 +106,9 @@ def test_assigning_announces_the_new_permissions(
 
     assert len(published) == 1
     _, data = published[0]
-    assert data["members"] == [{"userId": str(target), "permissions": permissions.SEND_MESSAGES}]
+    assert data["members"] == [
+        {"userId": str(target), "permissions": permissions.SEND_MESSAGES, "roleIds": [role_id]}
+    ]
 
 
 def test_assigning_twice_is_harmless(

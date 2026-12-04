@@ -160,10 +160,15 @@ def test_deleting_publishes_the_permissions_and_the_deletion(
 
     client.delete(_url(server_id, role_id), headers=auth_headers)
 
-    assert published == [
+    # The audit log entry goes with its own event, which is not one of these.
+    assert [e for e in published if e[0] != "community.audit-entry.recorded"] == [
         (
             permissions.CHANGED_EVENT,
-            {"serverId": server_id, "members": [{"userId": str(m), "permissions": 0}]},
+            {
+                "serverId": server_id,
+                # The role is gone: the member is announced without it.
+                "members": [{"userId": str(m), "permissions": 0, "roleIds": []}],
+            },
         ),
         (role_deletion.ROLE_DELETED_EVENT, {"serverId": server_id, "roleId": role_id}),
     ]
@@ -178,6 +183,7 @@ def test_deleting_a_role_nobody_has_only_publishes_the_deletion(
 
     client.delete(_url(server_id, role_id), headers=auth_headers)
 
-    assert published == [
+    # The audit log entry goes with its own event, which is not one of these.
+    assert [e for e in published if e[0] != "community.audit-entry.recorded"] == [
         (role_deletion.ROLE_DELETED_EVENT, {"serverId": server_id, "roleId": role_id})
     ]

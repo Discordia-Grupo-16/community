@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Form, Header, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, moderation, ownership, permissions
+from app import audit_log, models, moderation, ownership, permissions
 from app.database import get_db
 from app.dependencies import get_current_user, require_permission
 from app.events import EventPublisher, get_event_publisher
@@ -61,6 +61,8 @@ def revoke_ban(
     user_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_user: uuid.UUID = Depends(get_current_user),
+    x_correlation_id: str = Header(default=""),
+    publisher: EventPublisher = Depends(get_event_publisher),
 ):
     """Revokes a ban (SCRUM-70).
 
@@ -72,14 +74,17 @@ def revoke_ban(
     missing ban answers 204 too. The permission goes first, so a 204 or a 403
     never tells someone without BAN_MEMBERS whether the user is banned.
 
-    One DELETE statement and not a lookup plus an ORM delete: two moderators
-    revoking at once both get 204, and the second one simply matches no rows.
+    It takes the server's lock, like banning: two moderators revoking at once
+    both get 204, the second one's DELETE matches no rows, and only the one
+    that deleted the ban leaves an entry in the audit log. That entry, and
+    `community.audit-entry.recorded` after the commit, are the only trace a
+    revocation leaves; coming back publishes `community.member.joined` like any
+    other join.
 
     No hierarchy check: the banned user is no longer a member and has no roles
-    to compare against. No event either: nobody would consume it, and coming
-    back publishes `community.member.joined` like any other join.
+    to compare against.
     """
-    server = db.query(models.Server).filter(models.Server.id == server_id).first()
+    server = ownership.lock_server(db, server_id)
     if not server:
         raise HTTPException(status_code=404, detail="Servidor no encontrado")
 
@@ -91,11 +96,19 @@ def revoke_ban(
         "No tenés permiso para revocar baneos en este servidor",
     )
 
-    db.query(models.BannedMember).filter(
-        models.BannedMember.server_id == server_id,
-        models.BannedMember.user_id == user_id,
-    ).delete(synchronize_session=False)
+    deleted = (
+        db.query(models.BannedMember)
+        .filter(
+            models.BannedMember.server_id == server_id,
+            models.BannedMember.user_id == user_id,
+        )
+        .delete(synchronize_session=False)
+    )
+    entry = audit_log.record_unban(db, server_id, current_user, user_id) if deleted else None
     db.commit()
+
+    if entry is not None:
+        audit_log.announce_recorded(entry, x_correlation_id, publisher)
 
 
 @router.put("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -123,6 +136,9 @@ def ban_member(
     responde igual. El chequeo va antes de la jerarquía porque responde "¿el
     estado que se pide ya es el actual?", y para eso alcanza con tener el
     permiso.
+
+    El baneo que se guarda deja su entrada en el registro de auditoría, con el
+    motivo, en la misma transacción. Un baneo repetido no deja otra.
     """
     # El 422 va antes que todo lo demás, como en `create_role`: es validación de
     # entrada pura, no depende del estado del servidor, así que no puede filtrar
@@ -165,6 +181,7 @@ def ban_member(
         )
     )
     transfer = ownership.cancel_on_departure(db, server_id, user_id)
+    entry = audit_log.record_ban(db, server_id, current_user, user_id, reason or None)
     try:
         db.commit()
     except IntegrityError:
@@ -183,3 +200,4 @@ def ban_member(
     )
     if transfer is not None:
         ownership.announce_changed(transfer, x_correlation_id, publisher)
+    audit_log.announce_recorded(entry, x_correlation_id, publisher)
