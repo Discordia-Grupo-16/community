@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import re
 import uuid
 from urllib.parse import unquote
 
@@ -52,8 +51,7 @@ async def upload_attachment(
 
     filename = unquote(file.filename or "attachment")
     resource_type = "image" if file.content_type.startswith("image/") else "raw"
-    safe_filename = re.sub(r"[^\w.\-]", "_", filename)
-    public_id = f"discordia/attachments/{uuid.uuid4()}/{safe_filename}"
+    public_id = f"discordia/attachments/{uuid.uuid4()}"
     try:
         result = await asyncio.wait_for(
             asyncio.to_thread(
