@@ -1,7 +1,7 @@
 """add_reports
 
 Revision ID: b8d0f2a4c6e9
-Revises: a7c9e1b3d5f2
+Revises: 91d2b7c4e6f8
 Create Date: 2026-12-01 10:00:00.000000
 
 Reportes de mensajes y usuarios (ADR-0021). Sin FK a membresías ni a canales:
@@ -16,7 +16,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "b8d0f2a4c6e9"
-down_revision: str | None = "a7c9e1b3d5f2"
+down_revision: str | None = "91d2b7c4e6f8"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
