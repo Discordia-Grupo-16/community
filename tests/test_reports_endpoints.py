@@ -200,7 +200,7 @@ def test_a_message_that_community_does_not_know_is_accepted(
     client: TestClient, auth_headers: dict, db: Session, published: list
 ):
     # The message is chat's: community keeps its id, and chat marks the copy as
-    # invalid if it does not exist, or if its author already left (ADR-0020).
+    # invalid if it does not exist, or if its author already left (ADR-0021).
     server_id = _server(client, auth_headers)
     channel_id = _channel(client, auth_headers, server_id)
     reporter = _member(db, server_id)

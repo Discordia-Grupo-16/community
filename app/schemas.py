@@ -260,7 +260,7 @@ class MuteOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-# --- Reports (ADR-0020) ---
+# --- Reports (ADR-0021) ---
 #
 # camelCase on the wire, as `procesos/convenciones.md` asks: the report endpoints
 # are new, so they do not inherit the snake_case of the older ones.

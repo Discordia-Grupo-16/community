@@ -21,7 +21,7 @@ class Report(Base):
 
     For a message, `community` keeps just its id and its channel: the message is
     `chat`'s, which stores its own copy when it consumes `community.report.created`
-    (ADR-0020). The author is not stored here.
+    (ADR-0021). The author is not stored here.
 
     The dates carry a time zone, like `ServerMute.muted_until`: the client sends
     `last_reported_at` back as the review's `upTo`, and both have to be the same

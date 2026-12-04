@@ -4,7 +4,7 @@ Revision ID: b8d0f2a4c6e9
 Revises: a7c9e1b3d5f2
 Create Date: 2026-12-01 10:00:00.000000
 
-Reportes de mensajes y usuarios (ADR-0020). Sin FK a membresías ni a canales:
+Reportes de mensajes y usuarios (ADR-0021). Sin FK a membresías ni a canales:
 el reporte se conserva aunque quien reporta o el reportado se vayan, y aunque se
 borre el canal. Solo lo borra el borrado del servidor.
 """
