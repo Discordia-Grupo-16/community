@@ -1,4 +1,4 @@
-"""Reports on a message or a user, for the server's moderators (ADR-0020).
+"""Reports on a message or a user, for the server's moderators (ADR-0021).
 
 Like `moderation` and `mutes`: it touches the database and names the events,
 and the router commits and publishes after the commit. It knows nothing about

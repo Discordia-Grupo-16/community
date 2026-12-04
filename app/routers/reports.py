@@ -74,7 +74,7 @@ def create_report(
     x_correlation_id: str = Header(default=""),
     publisher: EventPublisher = Depends(get_event_publisher),
 ):
-    """Reports a message or a user to the server's moderators (ADR-0020).
+    """Reports a message or a user to the server's moderators (ADR-0021).
 
     Any member can report; no permission bit is needed, and a muted member can
     too. The checks go in an order that never tells someone what they cannot
