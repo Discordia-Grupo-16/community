@@ -14,7 +14,7 @@ from app.domains.banned_words.routers import router as banned_words_router
 from app.domains.staff.routers import router as staff_router
 from app.events import BusEventPublisher, DisabledEventPublisher
 from app.integrations.cloudinary import init_cloudinary
-from app.routers import bans, categories, channels, files, members, mutes, roles, servers
+from app.routers import bans, categories, channels, files, members, mutes, reports, roles, servers
 from app.routers.invitations import join_router as invitations_join_router
 from app.routers.invitations import router as invitations_router
 from app.routers.ownership import me_router as ownership_me_router
@@ -49,6 +49,7 @@ app.include_router(roles.router)
 app.include_router(members.router)
 app.include_router(bans.router)
 app.include_router(mutes.router)
+app.include_router(reports.router)
 app.include_router(channels.router)
 app.include_router(categories.router)
 app.include_router(invitations_router)

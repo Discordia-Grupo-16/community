@@ -92,6 +92,8 @@ Cada operación que modifica estado publica un evento al exchange `discordia.eve
 | `community.server.ownership-transfer-changed` | Se propone, se cancela o se rechaza una transferencia de propiedad, o se cancela sola porque el destinatario dejó el servidor (SCRUM-35) |
 | `community.server.ownership-transferred` | El destinatario acepta la transferencia y pasa a ser el owner; va junto con `community.member.permissions-changed` de los dos (SCRUM-35) |
 | `community.role.deleted` | Se elimina un rol, aunque nadie lo tuviera (SCRUM-64). Si alguien lo tenía, va además `community.member.permissions-changed` con sus permisos recalculados |
+| `community.report.created` | Un miembro reporta un mensaje o un usuario (ADR-0021). No en el reintento del mismo envío. No lleva el motivo |
+| `community.report.reviewed` | Un moderador marca como revisado un grupo de reportes, solo si cambió alguno |
 | `community.server.roles-reordered` | Se reordena la jerarquía de roles y el orden cambió (SCRUM-65). No va con `community.member.permissions-changed`: el orden no cambia los permisos de nadie |
 
 El servicio no arranca si RabbitMQ no está disponible: `connect()` falla en el lifespan. El `restart: unless-stopped` del docker-compose recupera el contenedor cuando el broker levanta.
