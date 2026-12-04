@@ -69,6 +69,9 @@ async def upload_attachment(
 
     filename = file.filename or public_id.split("/")[-1]
     url = result["secure_url"]
+    if resource_type == "raw":
+        safe_name = filename.replace(" ", "_")
+        url = url.replace("/upload/", f"/upload/fl_attachment:{safe_name}/", 1)
 
     return DataResponse(
         data=AttachmentOut(
