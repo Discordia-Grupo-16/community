@@ -1,7 +1,7 @@
 import asyncio
 import logging
-import re
 import uuid
+from urllib.parse import unquote
 
 import cloudinary.uploader
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
@@ -49,10 +49,9 @@ async def upload_attachment(
             detail="El archivo no puede superar los 25 MB.",
         )
 
-    filename = file.filename or "attachment"
+    filename = unquote(file.filename or "attachment")
     resource_type = "image" if file.content_type.startswith("image/") else "raw"
-    safe_filename = re.sub(r"[^\w.\-]", "_", filename)
-    public_id = f"discordia/attachments/{uuid.uuid4()}/{safe_filename}"
+    public_id = f"discordia/attachments/{uuid.uuid4()}"
     try:
         result = await asyncio.wait_for(
             asyncio.to_thread(
