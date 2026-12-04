@@ -92,7 +92,8 @@ def test_kicking_publishes_member_left_with_reason_kicked(
     published.clear()
     _kick(client, auth_headers, server_id, target)
 
-    assert published == [
+    # The audit log entry goes with its own event, which is not this one.
+    assert [e for e in published if e[0] == moderation.MEMBER_LEFT_EVENT] == [
         (
             moderation.MEMBER_LEFT_EVENT,
             {
